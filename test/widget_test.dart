@@ -1,0 +1,56 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import 'package:scout_analysis/app/app.dart';
+import 'package:scout_analysis/core/constants/app_strings.dart';
+import 'package:scout_analysis/presentation/providers/splash_provider.dart';
+import 'package:scout_analysis/presentation/screens/onboarding_screen.dart';
+import 'package:scout_analysis/presentation/screens/splash_screen.dart';
+
+void main() {
+  setUpAll(() {
+    // Never fetch webfonts over the network in tests — use platform fallbacks.
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  testWidgets('splash shows the brand while bootstrapping', (tester) async {
+    // A bootstrap that never completes keeps the splash on screen.
+    final never = Completer<void>().future;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          splashBootstrapProvider.overrideWithValue(() => never),
+        ],
+        child: const MaterialApp(home: SplashScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(find.text(AppStrings.appName), findsOneWidget);
+    expect(find.text(AppStrings.tagline), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('splash hands off to onboarding when bootstrap completes',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          splashBootstrapProvider.overrideWithValue(() async {}),
+        ],
+        child: const ScoutApp(),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    expect(find.byType(SplashScreen), findsNothing);
+  });
+}
+

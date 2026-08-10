@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1085153177128",
+    "project_id": "scout-analysis-app",
+    "storage_bucket": "scout-analysis-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1085153177128:android:dca1dd071d18980e740f1d",
+        "android_client_info": {
+          "package_name": "com.scoutanalysis.scout_analysis"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAK7XRDxy0NYe-g-yWZtVLEdDcIeTzwPLA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

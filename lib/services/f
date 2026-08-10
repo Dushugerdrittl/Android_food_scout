@@ -1,0 +1,205 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+
+import '../../../core/errors/failure.dart';
+import '../../../core/utils/result.dart';
+
+/// Low-level, typed access to Cloud Firestore.
+///
+/// Lives in `services/firebase/firestore/` per the vendor-wrapper rule
+/// (ADR-15): no feature/presentation/repository code ever imports
+/// `cloud_firestore` directly. Repositories consume [FirestoreCollection]
+/// handles obtained from this service.
+///
+/// This layer is intentionally **not a repository**: it performs generic
+/// document CRUD and returns [Result] for a single error-retry UI pattern
+/// (ADR-14). No collections are created here — [FirestoreCollection] paths
+/// are declared by the consumer (repository) at call time. No business
+/// logic lives in this class.
+class FirestoreService {
+  FirestoreService({FirebaseFirestore? firestore})
+      : _firestore = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseFirestore _firestore;
+
+  /// Creates a typed collection handle for [path] using [converter].
+  ///
+  /// This is the repository-access entry point. The provider layer wires
+  /// concrete collections (e.g. `users`, `products`, `scans`) so repositories
+  /// receive already-typed gateways.
+  FirestoreCollection<T> collection<T>(String path, FirestoreConverter<T> converter) {
+    return FirestoreCollection<T>(_firestore, path, converter);
+  }
+
+  /// Reads a single document by [path]. Returns `null` when it does not exist.
+  Future<Result<Map<String, dynamic>?>> readDocument(String path) async {
+    try {
+      final snapshot = await _firestore.doc(path).get();
+      return Success(snapshot.data());
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore read failed: $error'));
+    }
+  }
+
+  /// Writes (creates or overwrites) a document at [path].
+  Future<Result<void>> writeDocument(String path, Map<String, dynamic> data) async {
+    try {
+      await _firestore.doc(path).set(data);
+      return const Success(null);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore write failed: $error'));
+    }
+  }
+
+  /// Deletes the document at [path]. No-op when it does not exist.
+  Future<Result<void>> deleteDocument(String path) async {
+    try {
+      await _firestore.doc(path).delete();
+      return const Success(null);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore delete failed: $error'));
+    }
+  }
+
+  String _message(FirebaseException error) {
+    final detail = error.message ?? '';
+    return switch (error.code) {
+      'permission-denied' => 'You do not have permission to access this data.',
+      'unavailable' => 'Firestore is temporarily unavailable. Try again.',
+      'not-found' => 'The requested document was not found.',
+      _ => 'Firestore error (${error.code})${detail.isEmpty ? '' : ': $detail'}',
+    };
+  }
+}
+
+/// Typed handle for a Firestore collection path.
+///
+/// Pairs a collection [path] with a [converter] that maps between Firestore
+/// document maps and a domain model [T]. Repositories use this instead of raw
+/// [CollectionReference]s — swapping the backing store is a single-file change.
+///
+/// Does **not** create the collection; documents are only touched when a
+/// method is called.
+class FirestoreCollection<T> {
+  FirestoreCollection(FirebaseFirestore firestore, this.path, this.converter)
+      : _firestore = firestore;
+
+  final FirebaseFirestore _firestore;
+
+  /// Collection path, e.g. `users/{uid}/scans`.
+  final String path;
+
+  /// Map between Firestore maps and the domain model.
+  final FirestoreConverter<T> converter;
+
+  /// Reads the document with [id], returning `null` when absent.
+  Future<Result<T?>> get(String id) async {
+    try {
+      final snapshot = await _firestore.doc('$path/$id').get();
+      if (!snapshot.exists) return const Success(null);
+      return Success(converter.fromMap(Map<String, dynamic>.from(snapshot.data()!)));
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore read failed: $error'));
+    }
+  }
+
+  /// Creates or overwrites the document with [id].
+  Future<Result<void>> set(String id, T model) async {
+    try {
+      await _firestore.doc('$path/$id').set(converter.toMap(model));
+      return const Success(null);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore write failed: $error'));
+    }
+  }
+
+  /// Adds a new document with an auto-generated ID, returning the new ID.
+  Future<Result<String>> add(T model) async {
+    try {
+      final ref = await _firestore.collection(path).add(converter.toMap(model));
+      return Success(ref.id);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore write failed: $error'));
+    }
+  }
+
+  /// Deletes the document with [id]. No-op when absent.
+  Future<Result<void>> delete(String id) async {
+    try {
+      await _firestore.doc('$path/$id').delete();
+      return const Success(null);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore delete failed: $error'));
+    }
+  }
+
+  /// Reads all documents in this collection, mapped via [converter].
+  Future<Result<List<T>>> list() async {
+    try {
+      final snapshot = await _firestore.collection(path).get();
+      final items = snapshot.docs.map((doc) {
+        return converter.fromMap(
+          Map<String, dynamic>.from(doc.data()),
+          documentId: doc.id,
+        );
+      }).toList();
+      return Success(items);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore read failed: $error'));
+    }
+  }
+
+  /// Wraps a Firestore [QueryBuilder] so repositories can compose queries
+  /// (where/orderBy/limit) without importing `cloud_firestore`.
+  Query<T> query([QueryBuilder? builder]) {
+    var query = _firestore.collection(path);
+    if (builder != null) query = builder.query as Query;
+    return Query<T>(query, converter);
+  }
+}
+
+/// Wraps a Firestore query to expose result mapping via [FirestoreConverter].
+class Query<T> {
+  Query(this._query, this.converter);
+
+  final Query _query;
+  final FirestoreConverter<T> converter;
+
+  /// Executes the query and maps results to [T].
+  Future<Result<List<T>>> get() async {
+    try {
+      final snapshot = await _query.get();
+      final items = snapshot.docs.map((doc) {
+        return converter.fromMap(
+          Map<String, dynamic>.from(doc.data()),
+          documentId: doc.id,
+        );
+      }).toList();
+      return Success(items);
+    } on FirebaseException catch (error) {
+      return Failure(FirestoreFailure(_message(error)));
+    } catch (error) {
+      return Failure(FirestoreFailure('Firestore query failed: $error'));
+    }
+  }
+}
+
+/// Convenience typedef for building Firestore queries without exposing the
+/// SDK to callers.
+typedef QueryBuilder = Query<Map<String, dynamic>> Function();

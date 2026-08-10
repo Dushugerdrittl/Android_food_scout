@@ -1,0 +1,85 @@
+name: scout_analysis
+description: "Scout Analysis — Scan packaged food barcodes, analyze ingredients, and find healthier alternatives for Indian users."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ── State Management ────────────────────────────────
+  flutter_riverpod: ^2.6.1          # Runtime for Riverpod (providers, consumers)
+  riverpod_annotation: ^2.6.1       # Code-gen annotations (@riverpod)
+
+  # ── Navigation ──────────────────────────────────────
+  go_router: ^17.3.0                # Declarative, deep-linkable routing
+
+  # ── Networking ──────────────────────────────────────
+  dio: ^5.11.0                      # HTTP client (interceptors, cancellation)
+
+  # ── Model Generation ────────────────────────────────
+  # Pinned to the 2.x annotation line required by the
+  # Freezed 2.5 / json_serializable 6.8 / riverpod_generator 2.6 codegen stack.
+  freezed_annotation: ^2.4.4        # Immutable model codegen annotations
+  json_annotation: ^4.9.0           # JSON serialization annotations
+
+  # ── Environment ─────────────────────────────────────
+  flutter_dotenv: ^6.0.1            # Load .env at startup
+
+  # ── Local Cache ─────────────────────────────────────
+  hive: ^2.2.3                      # Pure-Dart key-value store (box engine)
+  hive_flutter: ^1.1.0              # Flutter bindings (path provider integration)
+  path_provider: ^2.1.6             # App documents directory for Hive files
+
+  # ── Barcode Scanning ────────────────────────────────
+  mobile_scanner: ^7.4.0            # Camera barcode detection (ML Kit-backed)
+
+  # ── Google ML Kit OCR ───────────────────────────────
+  google_mlkit_text_recognition: ^0.16.0  # On-device ingredient text extraction
+
+  # ── Firebase ────────────────────────────────────────
+  firebase_core: ^4.12.1            # Bootstrap for all Firebase services
+  firebase_crashlytics: ^5.2.6      # Crash + non-fatal error reporting
+  firebase_analytics: ^12.4.5       # Event/user-property analytics
+  firebase_auth: ^6.5.7             # Authentication (anonymous/email/Google)
+  google_sign_in: ^7.2.0            # Google OAuth for Firebase sign-in
+
+  # ── Utilities ───────────────────────────────────────
+  equatable: ^2.1.0                 # Value equality
+  intl: ^0.20.3                     # Locale-aware formatting (Indian units, ₹)
+  logger: ^2.7.0                    # Structured debug/production logging
+  connectivity_plus: ^7.3.1         # Network state → offline cache fallback
+  collection: ^1.19.1               # Safe list/map helpers
+
+  # ── Fonts (Devanagari support) ──────────────────────
+  google_fonts: ^8.2.1              # Runtime font loading (Mukta, Noto Sans Devanagari)
+  cloud_firestore: ^6.8.0
+  firebase_storage: ^13.4.6
+  firebase_remote_config: ^6.5.6
+  firebase_app_check: ^0.4.6
+  app_settings: ^8.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0             # Lint ruleset (strict production style)
+
+  # ── Code Generation ─────────────────────────────────
+  build_runner: ^2.4.13             # Runs codegen (`dart run build_runner build -d`)
+  freezed: ^2.5.7                   # Generates immutable models + copyWith + equality
+  json_serializable: ^6.8.0         # Generates toJson/fromJson
+  riverpod_generator: ^2.6.3        # Generates provider classes (type-safe)
+
+  # ── Testing ─────────────────────────────────────────
+  mocktail: ^1.0.4                  # Mocking for domain/data layer tests
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/env/.env
+    - assets/images/
