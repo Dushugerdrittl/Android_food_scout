@@ -68,8 +68,6 @@ Desktop.ini
 # Temp build helper scripts
 _gen_assets.ps1
 
-# Firebase config — keep template, ignore real secrets
-# google-services.json is already tracked in this repo; if you rotate keys,
-# update it deliberately rather than relying on .gitignore.
+# Firebase config — ignore real secrets, keep template/example
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
