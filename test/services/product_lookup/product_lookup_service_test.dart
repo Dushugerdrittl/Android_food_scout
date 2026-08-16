@@ -37,7 +37,10 @@ class FakeProductRepository implements ProductRepository {
 
 class FakeProductDataProvider implements ProductDataProvider {
   final Map<String, Product> byBarcode = {};
+  final List<Product> searchResults = [];
+  Result<List<Product>>? searchError;
   int lookupCalls = 0;
+  int searchCalls = 0;
 
   @override
   Future<Result<Product>> lookupBarcode(String barcode) async {
@@ -49,8 +52,14 @@ class FakeProductDataProvider implements ProductDataProvider {
   }
 
   @override
-  Future<Result<List<Product>>> searchProduct(String query) async =>
-      const Success(<Product>[]);
+  Future<Result<List<Product>>> searchProduct(String query) async {
+    searchCalls++;
+    if (searchError != null) return searchError!;
+    return Success(searchResults);
+  }
+
+  @override
+  Future<bool> isHealthy() async => true;
 }
 
 class FakeLocalCacheRepository implements LocalProductCacheRepository {
@@ -62,6 +71,18 @@ class FakeLocalCacheRepository implements LocalProductCacheRepository {
   Future<Result<CachedProduct?>> getCached(String barcode) async {
     if (failGets) return const Failure(CacheFailure('box closed'));
     return Success(entries[barcode]);
+  }
+
+  @override
+  Future<Result<List<Product>>> searchCached(String query) async {
+    if (failGets) return const Failure(CacheFailure('box closed'));
+    final term = query.toLowerCase();
+    return Success(
+      entries.values
+          .where((entry) => entry.product.name.toLowerCase().contains(term))
+          .map((entry) => entry.product)
+          .toList(),
+    );
   }
 
   @override
@@ -110,44 +131,55 @@ void main() {
   });
 
   group('ProductLookupService (offline-first pipeline)', () {
-    test('serves a fresh on-device cache hit without touching remote layers',
-        () async {
-      local.entries[_barcode] =
-          CachedProduct(product: _remoteProduct, cachedAt: DateTime.utc(2026, 8, 6));
+    test(
+      'serves a fresh on-device cache hit without touching remote layers',
+      () async {
+        local.entries[_barcode] = CachedProduct(
+          product: _remoteProduct,
+          cachedAt: DateTime.utc(2026, 8, 6),
+        );
 
-      final result = await service.lookupBarcode(_barcode);
+        final result = await service.lookupBarcode(_barcode);
 
-      expect((result as Success<Product>).value, _remoteProduct);
-      expect(off.lookupCalls, 0);
-      expect(firestore.saveCalls, 0);
-    });
+        expect((result as Success<Product>).value, _remoteProduct);
+        expect(off.lookupCalls, 0);
+        expect(firestore.saveCalls, 0);
+      },
+    );
 
-    test('falls through on a cache miss and warms the device cache from Firestore',
-        () async {
-      firestore.products[_barcode] = _remoteProduct;
+    test(
+      'falls through on a cache miss and warms the device cache from Firestore',
+      () async {
+        firestore.products[_barcode] = _remoteProduct;
 
-      final result = await service.lookupBarcode(_barcode);
+        final result = await service.lookupBarcode(_barcode);
 
-      expect((result as Success<Product>).value, _remoteProduct);
-      expect(off.lookupCalls, 0);
-      expect(local.cacheWrites, 1); // write-through
-      expect(local.entries[_barcode]?.product, _remoteProduct);
-    });
+        expect((result as Success<Product>).value, _remoteProduct);
+        expect(off.lookupCalls, 0);
+        expect(local.cacheWrites, 1); // write-through
+        expect(local.entries[_barcode]?.product, _remoteProduct);
+      },
+    );
 
-    test('queries Open Food Facts on a full miss and persists everywhere',
-        () async {
-      off.byBarcode[_barcode] = _remoteProduct;
+    test(
+      'queries Open Food Facts on a full miss and persists everywhere',
+      () async {
+        off.byBarcode[_barcode] = _remoteProduct;
 
-      final result = await service.lookupBarcode(_barcode);
+        final result = await service.lookupBarcode(_barcode);
 
-      final product = (result as Success<Product>).value;
-      expect(product.barcode, _barcode);
-      expect(product.createdAt, isNotNull); // stamped
-      expect(product.updatedAt, isNotNull); // stamped
-      expect(firestore.saveCalls, 1);
-      expect(firestore.products[_barcode], product); // persisted to Firestore
-      expect(local.entries[_barcode]?.product, product); // persisted to device
-    });
+        final product = (result as Success<Product>).value;
+        expect(product.barcode, _barcode);
+        expect(product.createdAt, isNotNull); // stamped
+        expect(product.updatedAt, isNotNull); // stamped
+        expect(firestore.saveCalls, 1);
+        expect(firestore.products[_barcode], product); // persisted to Firestore
+        expect(
+          local.entries[_barcode]?.product,
+          product,
+        ); // persisted to device
+      },
+    );
 
     test('propagates a provider not-found failure', () async {
       final result = await service.lookupBarcode(_barcode);
@@ -166,15 +198,87 @@ void main() {
       expect(firestore.saveCalls, 0);
     });
 
-    test('cache errors are non-fatal and fall through to the remote provider',
-        () async {
+    test(
+      'cache errors are non-fatal and fall through to the remote provider',
+      () async {
+        local.failGets = true;
+        off.byBarcode[_barcode] = _remoteProduct;
+
+        final result = await service.lookupBarcode(_barcode);
+
+        expect(result, isA<Success<Product>>());
+        expect((result as Success<Product>).value.barcode, _barcode);
+      },
+    );
+  });
+
+  group('ProductLookupService.searchProducts (offline-first search)', () {
+    const cached = Product(
+      barcode: '1',
+      name: 'Maggi Noodles',
+      brand: 'Nestlé',
+    );
+    const remote = Product(barcode: '2', name: 'Maggi Sauce');
+
+    test('returns cached matches when the provider fails (offline)', () async {
+      local.entries['1'] = CachedProduct(
+        product: cached,
+        cachedAt: DateTime.utc(2026, 8, 6),
+      );
+      off.searchError = const Failure(NetworkFailure('offline'));
+
+      final result = await service.searchProducts('maggi');
+
+      expect((result as Success<List<Product>>).value, [cached]);
+      expect(off.searchCalls, 1);
+    });
+
+    test('merges cached and remote hits, de-duplicating by barcode', () async {
+      local.entries['1'] = CachedProduct(
+        product: cached,
+        cachedAt: DateTime.utc(2026, 8, 6),
+      );
+      off.searchResults
+        ..add(remote)
+        ..add(cached); // same barcode as the cached hit
+
+      final result = await service.searchProducts('maggi');
+
+      final products = (result as Success<List<Product>>).value;
+      expect(products.map((p) => p.barcode), ['1', '2']); // cached listed first
+      expect(products.first, cached); // cached snapshot wins over remote row
+    });
+
+    test(
+      'propagates the provider error when the cache has no matches',
+      () async {
+        off.searchError = const Failure(ServerFailure('5xx'));
+
+        final result = await service.searchProducts('maggi');
+
+        expect(result, isA<Failure<List<Product>>>());
+        expect((result as Failure<List<Product>>).error, isA<ServerFailure>());
+      },
+    );
+
+    test(
+      'returns an empty list for a blank query without touching layers',
+      () async {
+        final result = await service.searchProducts('   ');
+
+        expect(result, isA<Success<List<Product>>>());
+        expect((result as Success<List<Product>>).value, isEmpty);
+        expect(off.searchCalls, 0);
+      },
+    );
+
+    test('cache errors are non-fatal during search', () async {
       local.failGets = true;
-      off.byBarcode[_barcode] = _remoteProduct;
+      off.searchResults.add(remote);
 
-      final result = await service.lookupBarcode(_barcode);
+      final result = await service.searchProducts('maggi');
 
-      expect(result, isA<Success<Product>>());
-      expect((result as Success<Product>).value.barcode, _barcode);
+      expect((result as Success<List<Product>>).value, [remote]);
     });
   });
 }

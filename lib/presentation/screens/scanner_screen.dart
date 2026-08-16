@@ -6,15 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routes/app_router.dart';
-import '../../core/utils/result.dart';
+import '../../core/errors/failure.dart';
+import '../../core/utils/search_status_ext.dart';
+import '../../models/health_score.dart';
+import '../../models/scan_history.dart';
 import '../../services/barcode_scanning/barcode_scan.dart';
 import '../../services/barcode_scanning/barcode_scanner_providers.dart';
 import '../../services/barcode_scanning/barcode_scanner_service.dart';
 import '../../services/barcode_scanning/scanner_platform.dart';
-import '../../services/product_lookup/product_lookup_providers.dart';
-import '../../models/health_score.dart';
+import '../../shared/enums/search_status.dart';
 import '../../theme/app_spacing.dart';
+import '../providers/auth_providers.dart';
 import '../providers/history_providers.dart';
+import '../providers/product_lookup_providers.dart';
+import '../providers/recent_scans_provider.dart';
+import '../providers/scan_history_sync_service_provider.dart';
+import '../providers/synced_history_providers.dart';
 import '../utils/health_score_calculator.dart';
 
 /// Scanner tab: live camera preview with a scan-frame overlay and a toolbar
@@ -30,7 +37,8 @@ class ScannerScreen extends ConsumerStatefulWidget {
   ConsumerState<ScannerScreen> createState() => _ScannerScreenState();
 }
 
-class _ScannerScreenState extends ConsumerState<ScannerScreen> {
+class _ScannerScreenState extends ConsumerState<ScannerScreen>
+    with WidgetsBindingObserver {
   StreamSubscription<BarcodeScan>? _scansSub;
   StreamSubscription<ScannerPermissionStatus>? _permissionSub;
   bool _torchOn = false;
@@ -39,7 +47,42 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startScanning());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted || _processing) {
+      return;
+    }
+
+    unawaited(_resumeIfNeeded());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _resumeIfNeeded());
+    }
+  }
+
+  Future<void> _resumeIfNeeded() async {
+    final service = ref.read(barcodeScannerServiceProvider);
+    if (!mounted || _processing) {
+      return;
+    }
+
+    if (service.isPaused) {
+      await service.resume();
+    } else if (service.permissionStatus == ScannerPermissionStatus.authorized) {
+      await service.start();
+    }
+
+    if (mounted) setState(() {});
   }
 
   Future<void> _startScanning() async {
@@ -50,7 +93,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     // returns, restart the camera automatically.
     _permissionSub ??= service.permissionStatusStream.listen((status) {
       if (status == ScannerPermissionStatus.authorized) {
-        ref.read(barcodeScannerServiceProvider).start();
+        unawaited(_resumeIfNeeded());
+        if (mounted) setState(() {});
       }
     });
 
@@ -62,37 +106,78 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     if (_processing) return;
     _processing = true;
 
-    // Look up the product so the scan can be recorded with its full profile,
-    // then navigate to the detail screen. A lookup failure is not fatal — the
-    // bare barcode is still recorded so the scan is never lost.
-    final lookup = ref.read(productLookupServiceProvider);
-    String? name;
-    String? image;
-    HealthScore? score;
-    final result = await lookup.lookupBarcode(scan.value);
-    switch (result) {
-      case Success(:final value):
-        name = value.name;
-        image = value.imageUrl;
-        score = healthScoreCalculator.calculate(
-          nutrition: value.nutrition,
-          ingredients: value.ingredients,
+    try {
+      // The scan subscription is cancelled on dispose, so this is only a
+      // defensive guard (an unmount mid-lookup is fine — see the finally).
+      if (!mounted) return;
+
+      // Capture dependencies up-front (while mounted): the detail screen's
+      // lookup future is awaited below, so history is recorded with the same
+      // result the user sees — one provider-chain traversal per scan, not two.
+      final lookupFuture = ref.read(productDetailProvider(scan.value).future);
+
+      // Record scan for Part 2 comparison feature.
+      ref.read(recentScansProvider.notifier).recordScan(scan.value);
+
+      // Navigate optimistically — the detail screen owns the offline-first
+      // lookup (device cache → Firestore → provider chain) and renders its
+      // own loading state, so a slow or missing source never blocks the
+      // scanner.
+      context.push(AppRoutes.productOf(scan.value));
+
+      // Record the scan in the background with its full profile. A lookup
+      // failure is not fatal — the bare barcode is still recorded so the scan
+      // is never lost.
+      String? name;
+      SearchStatus searchStatus = SearchStatus.error;
+      int scoreValue = 50;
+
+      try {
+        final product = await lookupFuture;
+        name = product.name;
+        searchStatus = SearchStatus.found;
+        final score = healthScoreCalculator.calculate(
+          nutrition: product.nutrition,
+          ingredients: product.ingredients,
         );
-      case Failure():
-        break;
+        scoreValue = score.overallScore?.toInt() ?? 50;
+      } on AppFailure catch (e) {
+        searchStatus = SearchStatusX.fromFailure(e);
+      }
+
+      // Record scan locally and sync to the cloud if authenticated.
+      final scanToRecord = ScanHistory(
+        userId: ref.read(currentUserProvider)?.uid ?? '', // Will be empty for guests
+        barcode: scan.value,
+        productName: name,
+        searchStatus: searchStatus,
+        scanTime: DateTime.now().toUtc(),
+        healthScore: name != null ? HealthScore(overallScore: scoreValue) : null,
+      );
+
+      // 1. Record to local Hive cache (for all users)
+      await ref.read(scanHistoryControllerProvider.notifier).record(scanToRecord);
+
+      // 2. Record to Firestore (for all users with a UID)
+      await ref.read(scanHistorySyncServiceProvider).recordScan(scanToRecord).then((_) {
+        // Invalidate both cloud providers to force a refresh on history/home screens.
+        ref.invalidate(authAwareUserChoiceProvider);
+        ref.invalidate(authAwareScanHistoryProvider);
+      });
+    } catch (_) {
+      // Best-effort: neither an unexpected lookup error nor a failing history
+      // write should crash the scan loop — the product is already visible on
+      // the detail screen (or its error state).
+    } finally {
+      // Always release the guard — also when this widget is unmounted
+      // mid-lookup or recording throws — so the scanner is never wedged.
+      _processing = false;
     }
-
-    await ref
-        .read(scanHistoryControllerProvider.notifier)
-        .record(barcode: scan.value, productName: name, image: image, healthScore: score);
-
-    if (!mounted) return;
-    context.push(AppRoutes.productOf(scan.value));
-    _processing = false;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scansSub?.cancel();
     _permissionSub?.cancel();
     super.dispose();
@@ -107,15 +192,22 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       return _PermissionDeniedView(onRetry: _startScanning);
     }
 
+    final scheme = Theme.of(context).colorScheme;
+
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: scheme.surface,
       body: Stack(
         fit: StackFit.expand,
         children: [
           // Live camera feed.
           service.preview,
           // Dimmed corners + scan frame.
-          CustomPaint(painter: _ScanFramePainter()),
+          CustomPaint(
+            painter: _ScanFramePainter(
+              overlayColor: scheme.surface.withValues(alpha: 0.45),
+              frameColor: scheme.onSurface,
+            ),
+          ),
           // Top status hint.
           SafeArea(
             child: Align(
@@ -127,21 +219,25 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                   vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.black54,
+                  color: scheme.surface.withValues(alpha: 0.85),
                   borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       Icons.info_outline_rounded,
-                      size: 16,
-                      color: Colors.white70,
+                      size: 18,
+                      color: scheme.onSurface,
                     ),
-                    SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     Text(
                       'Point the frame at a product barcode',
-                      style: TextStyle(color: Colors.white, fontSize: 12),
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
@@ -201,8 +297,10 @@ class _ToolbarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Material(
-      color: Colors.black54,
+      color: scheme.surface.withValues(alpha: 0.85),
       shape: const CircleBorder(),
       child: InkWell(
         onTap: onTap,
@@ -212,11 +310,15 @@ class _ToolbarButton extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: Colors.white, size: 22),
-              const SizedBox(height: 2),
+              Icon(icon, color: scheme.onSurface, size: 24),
+              const SizedBox(height: 4),
               Text(
                 label,
-                style: const TextStyle(color: Colors.white70, fontSize: 10),
+                style: TextStyle(
+                  color: scheme.onSurface,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
@@ -270,10 +372,7 @@ class _PermissionDeniedView extends StatelessWidget {
                   icon: const Icon(Icons.settings_rounded),
                   label: const Text('Open settings'),
                 ),
-                TextButton(
-                  onPressed: onRetry,
-                  child: const Text('Try again'),
-                ),
+                TextButton(onPressed: onRetry, child: const Text('Try again')),
               ],
             ),
           ),
@@ -285,6 +384,14 @@ class _PermissionDeniedView extends StatelessWidget {
 
 /// Draws the four dimmed edges and the highlighted scan frame.
 class _ScanFramePainter extends CustomPainter {
+  const _ScanFramePainter({
+    required this.overlayColor,
+    required this.frameColor,
+  });
+
+  final Color overlayColor;
+  final Color frameColor;
+
   @override
   void paint(Canvas canvas, Size size) {
     final frame = Rect.fromCenter(
@@ -296,14 +403,12 @@ class _ScanFramePainter extends CustomPainter {
     final mask = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
-      ..addRRect(
-        RRect.fromRectAndRadius(frame, const Radius.circular(16)),
-      );
-    canvas.drawPath(mask, Paint()..color = Colors.black45);
+      ..addRRect(RRect.fromRectAndRadius(frame, const Radius.circular(16)));
+    canvas.drawPath(mask, Paint()..color = overlayColor);
 
     // Corner brackets.
     final cornerPaint = Paint()
-      ..color = Colors.white
+      ..color = frameColor
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;

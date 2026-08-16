@@ -35,8 +35,15 @@ dependencies:
   hive_flutter: ^1.1.0              # Flutter bindings (path provider integration)
   path_provider: ^2.1.6             # App documents directory for Hive files
 
+  # ── Device & App Info ───────────────────────────────
+  package_info_plus: ^8.3.0         # App version/build info
+  device_info_plus: ^11.3.3         # Device model/platform info
+
   # ── Barcode Scanning ────────────────────────────────
   mobile_scanner: ^7.4.0            # Camera barcode detection (ML Kit-backed)
+
+  # ── Image Picker ────────────────────────────────────
+  image_picker: ^1.1.2              # Camera/gallery image selection
 
   # ── Google ML Kit OCR ───────────────────────────────
   google_mlkit_text_recognition: ^0.16.0  # On-device ingredient text extraction
@@ -77,9 +84,25 @@ dev_dependencies:
   # ── Testing ─────────────────────────────────────────
   mocktail: ^1.0.4                  # Mocking for domain/data layer tests
 
+  # ── App Icon Generation ─────────────────────────────
+  flutter_launcher_icons: ^0.14.4   # Generates Android/iOS launcher icons from one PNG
+
 flutter:
   uses-material-design: true
 
   assets:
     - assets/env/.env
     - assets/images/
+
+# App launcher icon — generated from assets/images/app_icon.png.
+# 1. Replace app_icon.png with your 1024×1024 PNG export from Figma.
+# 2. Run:  flutter pub get && dart run flutter_launcher_icons
+# Regenerates android/app/src/main/res/mipmap-*/ic_launcher.png and
+# ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png automatically.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/images/app_icon.png"
+  min_sdk_android: 21
+  remove_alpha_ios: true            # iOS forbids transparent icons (App Store reject)
+  background_color_ios: "#2E7D32"   # Fills any transparency with the brand green

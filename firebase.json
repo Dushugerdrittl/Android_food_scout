@@ -1,1 +1,24 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"scout-analysis-app","appId":"1:1085153177128:android:dca1dd071d18980e740f1d","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"scout-analysis-app","configurations":{"android":"1:1085153177128:android:dca1dd071d18980e740f1d"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "scout-analysis-app",
+          "appId": "1:1085153177128:android:dca1dd071d18980e740f1d",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "scout-analysis-app",
+          "configurations": {
+            "android": "1:1085153177128:android:dca1dd071d18980e740f1d"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}

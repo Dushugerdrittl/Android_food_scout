@@ -9,9 +9,9 @@ import 'package:google_fonts/google_fonts.dart';
 abstract final class AppTypography {
   AppTypography._();
 
-  /// Builds the app [TextTheme] on top of the Material 3 defaults.
-  static TextTheme build() {
-    final base = ThemeData(brightness: Brightness.light).textTheme;
+  /// Builds the app [TextTheme] on top of the Material 3 defaults for given [brightness].
+  static TextTheme build([Brightness brightness = Brightness.light]) {
+    final base = ThemeData(brightness: brightness).textTheme;
     final mukta = GoogleFonts.muktaTextTheme(base);
     return mukta.copyWith(
       displayLarge:

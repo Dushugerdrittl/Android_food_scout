@@ -4,10 +4,14 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routes/app_router.dart';
 import '../../core/errors/failure.dart';
+import '../../models/ingredient.dart';
 import '../../models/product.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../providers/product_lookup_providers.dart';
+import '../providers/recent_scans_provider.dart';
 import '../utils/health_score_calculator.dart';
+import '../utils/ingredient_insights.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_retry.dart';
 import '../widgets/health_assessment_card.dart';
@@ -16,7 +20,7 @@ import '../widgets/product_image.dart';
 
 /// Product detail: full profile for a barcode — header, health assessment,
 /// nutrition facts and ingredients. Lookups are offline-first via the
-/// device cache → Firestore → Open Food Facts pipeline.
+/// device cache → Firestore → provider fallback chain.
 class ProductDetailScreen extends ConsumerWidget {
   const ProductDetailScreen({super.key, required this.barcode});
 
@@ -43,8 +47,9 @@ class ProductDetailScreen extends ConsumerWidget {
               onAction: () => context.push(AppRoutes.manualEntry),
             );
           }
+          final detail = error is AppFailure ? error.message : '$error';
           return ErrorRetry(
-            message: 'Could not load this product.\n$error',
+            message: 'Could not load this product.\n$detail',
             onRetry: () => ref.invalidate(productDetailProvider(barcode)),
           );
         },
@@ -57,20 +62,25 @@ class ProductDetailScreen extends ConsumerWidget {
   }
 }
 
-class _ProductDetailView extends StatelessWidget {
+class _ProductDetailView extends ConsumerWidget {
   const _ProductDetailView({required this.product, required this.onRetry});
 
   final Product product;
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final score = healthScoreCalculator.calculate(
       nutrition: product.nutrition,
       ingredients: product.ingredients,
     );
+    
+    // Check if there's a previous product to compare with
+    final previousBarcode = ref.read(recentScansProvider).length > 1
+        ? ref.read(recentScansProvider)[1]
+        : null;
 
     return RefreshIndicator(
       onRefresh: () async => onRetry(),
@@ -81,20 +91,14 @@ class _ProductDetailView extends StatelessWidget {
           SizedBox(
             height: 240,
             width: double.infinity,
-            child: ProductImage(
-              imageUrl: product.imageUrl,
-              borderRadius: 0,
-            ),
+            child: ProductImage(imageUrl: product.imageUrl, borderRadius: 0),
           ),
           Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  product.name,
-                  style: textTheme.headlineSmall,
-                ),
+                Text(product.name, style: textTheme.headlineSmall),
                 if (product.brand != null) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text(
@@ -123,12 +127,42 @@ class _ProductDetailView extends StatelessWidget {
                 const SizedBox(height: AppSpacing.lg),
                 HealthAssessmentCard(score: score),
                 const SizedBox(height: AppSpacing.md),
+                if (product.ingredients != null &&
+                    product.ingredients!.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  _IngredientInsightsCard(ingredients: product.ingredients!),
+                ],
+                if (previousBarcode != null && previousBarcode != product.barcode) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => context.push(
+                        AppRoutes.compareProducts(previousBarcode, product.barcode),
+                      ),
+                      icon: const Icon(Icons.compare_arrows_rounded),
+                      label: const Text('Compare with previous product'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.md),
                 if (product.nutrition != null)
                   NutritionFactsCard(nutrition: product.nutrition!),
                 if (product.ingredients != null &&
                     product.ingredients!.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
                   _IngredientsCard(ingredients: product.ingredients!),
+                ] else ...[
+                  const SizedBox(height: AppSpacing.md),
+                  _MissingIngredientsCard(
+                    productName: product.name,
+                    onCapture: () => context.push(
+                      AppRoutes.ingredientCaptureOf(
+                        product.barcode,
+                        productName: product.name,
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -173,13 +207,127 @@ class _InfoChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 4),
+          Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 6),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelMedium,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: scheme.onSurface,
+                ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _IngredientInsightsCard extends StatelessWidget {
+  const _IngredientInsightsCard({required this.ingredients});
+
+  final List<Ingredient> ingredients;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final insight = IngredientInsights.analyze(ingredients);
+    final riskColor = switch (insight.riskLevel) {
+      'high' => scheme.error,
+      'moderate' => AppColors.warning,
+      'low' => AppColors.success,
+      _ => scheme.primary,
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.psychology_outlined, color: riskColor),
+                const SizedBox(width: AppSpacing.sm),
+                Text('Food understanding', style: textTheme.titleMedium),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: riskColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+              ),
+              child: Text(
+                insight.summary,
+                style: textTheme.labelLarge?.copyWith(color: riskColor),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (insight.flags.isNotEmpty) ...[
+              ...insight.flags.map((flag) => Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 18,
+                          color: flag.severity == 'high'
+                              ? scheme.error
+                              : AppColors.warning,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            '${flag.label}: ${flag.detail}',
+                            style: textTheme.bodyMedium?.copyWith(
+                              height: 1.45,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+            ] else ...[
+              Text(
+                'This ingredient list looks relatively familiar and less heavily processed.',
+                style: textTheme.bodyMedium?.copyWith(
+                  height: 1.45,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (insight.explanations.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text('Why it matters', style: textTheme.titleSmall),
+              const SizedBox(height: AppSpacing.sm),
+              ...insight.explanations.map((explanation) => Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.check_circle_rounded, size: 16, color: scheme.primary),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            explanation,
+                            style: textTheme.bodyMedium?.copyWith(
+                              height: 1.45,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -188,7 +336,7 @@ class _InfoChip extends StatelessWidget {
 class _IngredientsCard extends StatelessWidget {
   const _IngredientsCard({required this.ingredients});
 
-  final List<String> ingredients;
+  final List<Ingredient> ingredients;
 
   @override
   Widget build(BuildContext context) {
@@ -203,8 +351,60 @@ class _IngredientsCard extends StatelessWidget {
             Text('Ingredients', style: textTheme.titleMedium),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              ingredients.join(', '),
-              style: textTheme.bodyMedium,
+              ingredients.map((e) => e.name).join(', '),
+              style: textTheme.bodyMedium?.copyWith(height: 1.45),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when a product has no ingredient data, inviting the user to capture
+/// the ingredient list from the label (OCR + user submission).
+class _MissingIngredientsCard extends StatelessWidget {
+  const _MissingIngredientsCard({
+    required this.productName,
+    required this.onCapture,
+  });
+
+  final String productName;
+  final VoidCallback onCapture;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Card(
+      color: scheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.info_outline_rounded, color: scheme.primary),
+                const SizedBox(width: AppSpacing.sm),
+                Text('No ingredients yet', style: textTheme.titleMedium),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Our database does not have the ingredient list for '
+              '"$productName". Help others by scanning the label!',
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FilledButton.icon(
+              onPressed: onCapture,
+              icon: const Icon(Icons.document_scanner_rounded),
+              label: const Text('Scan ingredients from label'),
             ),
           ],
         ),

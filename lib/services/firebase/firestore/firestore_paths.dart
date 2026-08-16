@@ -9,6 +9,7 @@
 /// users/{uid}                  → AuthUser profile (documentId = uid)
 /// products/{barcode}           → Product by canonical EAN-13
 /// users/{uid}/scans/{scanId}   → ScanRecord history per user
+/// guest_devices/{deviceId}     → Guest device tracking
 /// ```
 abstract final class FirestorePaths {
   FirestorePaths._();
@@ -25,6 +26,9 @@ abstract final class FirestorePaths {
   /// Per-user scan history subcollection.
   static const String scans = 'scans';
 
+  /// Top-level guest device tracking collection.
+  static const String guestDevices = 'guest_devices';
+
   /// Full path to a user's scan subcollection: `users/{uid}/scans`.
   static String userScans(String uid) => '$users/$uid/$scans';
 
@@ -33,4 +37,7 @@ abstract final class FirestorePaths {
 
   /// Full document path for a product: `products/{barcode}`.
   static String productDocument(String barcode) => '$products/$barcode';
+
+  /// Full document path for a guest device: `guest_devices/{deviceId}`.
+  static String guestDeviceDocument(String deviceId) => '$guestDevices/$deviceId';
 }

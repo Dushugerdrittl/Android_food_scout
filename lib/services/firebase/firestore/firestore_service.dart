@@ -73,15 +73,35 @@ class FirestoreService {
     }
   }
 
-  String _message(FirebaseException error) {
-    final detail = error.message ?? '';
-    return switch (error.code) {
-      'permission-denied' => 'You do not have permission to access this data.',
-      'unavailable' => 'Firestore is temporarily unavailable. Try again.',
-      'not-found' => 'The requested document was not found.',
-      _ => 'Firestore error (${error.code})${detail.isEmpty ? '' : ': $detail'}',
-    };
+  String _message(FirebaseException error) => _firestoreMessage(error);
+}
+
+/// Maps a [FirebaseException] to a user-facing message.
+///
+/// Detects the common "Firestore was never set up" misconfiguration — the
+/// Cloud Firestore API is disabled for the project, or the default database
+/// has not been created — before the code-specific switch, so the error panel
+/// can tell the user what to fix instead of an opaque generic message.
+String _firestoreMessage(FirebaseException error) {
+  final detail = error.message ?? '';
+  final lower = detail.toLowerCase();
+
+  final apiNotEnabled = lower.contains('has not been used in project') ||
+      lower.contains('is disabled');
+  final databaseMissing =
+      lower.contains('does not exist') && lower.contains('database');
+  if (apiNotEnabled || databaseMissing) {
+    return 'Firestore is not set up in the Firebase console. Enable Cloud '
+        'Firestore and create the database for this project, then retry.\n'
+        '($detail)';
   }
+
+  return switch (error.code) {
+    'permission-denied' => 'You do not have permission to access this data.',
+    'unavailable' => 'Firestore is temporarily unavailable. Try again.',
+    'not-found' => 'The requested document was not found.',
+    _ => 'Firestore error (${error.code})${detail.isEmpty ? '' : ': $detail'}',
+  };
 }
 
 /// Comparison operator for a [FirestoreFilter].
@@ -256,13 +276,5 @@ class FirestoreCollection<T> {
     };
   }
 
-  String _message(FirebaseException error) {
-    final detail = error.message ?? '';
-    return switch (error.code) {
-      'permission-denied' => 'You do not have permission to access this data.',
-      'unavailable' => 'Firestore is temporarily unavailable. Try again.',
-      'not-found' => 'The requested document was not found.',
-      _ => 'Firestore error (${error.code})${detail.isEmpty ? '' : ': $detail'}',
-    };
-  }
+  String _message(FirebaseException error) => _firestoreMessage(error);
 }

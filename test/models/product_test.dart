@@ -1,11 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
+import 'package:scout_analysis/shared/enums/ingredient_source.dart';
+import 'package:scout_analysis/shared/enums/ingredient_status.dart';
+import 'package:scout_analysis/shared/enums/product_identification_status.dart';
 
 void main() {
   final product = Product(
     barcode: '8901058000818',
     name: 'Maggi 2 Minute Noodles Masala',
+    identificationStatus: ProductIdentificationStatus.found,
     brand: 'Nestlé Maggi',
     imageUrl: 'https://example.com/maggi.png',
     nutrition: Nutrition(
@@ -18,14 +23,34 @@ void main() {
       sodium: 1320,
       servingSize: '100 g',
     ),
-    ingredients: ['Wheat flour', 'Palm oil', 'Salt'],
+    ingredients: [
+      Ingredient(
+        id: 'wheat_flour',
+        name: 'Wheat flour',
+        status: IngredientStatus.available,
+        source: IngredientSource.openFoodFacts,
+      ),
+      Ingredient(
+        id: 'palm_oil',
+        name: 'Palm oil',
+        status: IngredientStatus.available,
+        source: IngredientSource.openFoodFacts,
+      ),
+      Ingredient(
+        id: 'salt',
+        name: 'Salt',
+        status: IngredientStatus.available,
+        source: IngredientSource.openFoodFacts,
+      ),
+    ],
     categories: ['Instant Noodles', 'Snacks'],
     country: 'IN',
     createdAt: DateTime.utc(2026, 8, 5),
     updatedAt: DateTime.utc(2026, 8, 5, 10),
+    ingredientSource: IngredientSource.openFoodFacts,
   );
 
-  test('Product JSON round-trips all 10 fields', () {
+  test('Product JSON round-trips all fields', () {
     final json = product.toJson();
     final decoded = Product.fromJson(json);
 
@@ -36,11 +61,15 @@ void main() {
     expect(json['imageUrl'], 'https://example.com/maggi.png');
     expect((json['nutrition'] as Map)['sodium'], 1320);
     expect((json['nutrition'] as Map)['servingSize'], '100 g');
-    expect(json['ingredients'], ['Wheat flour', 'Palm oil', 'Salt']);
+    expect(json['ingredients'], isA<List>());
+    expect((json['ingredients'] as List).length, 3);
     expect(json['categories'], ['Instant Noodles', 'Snacks']);
     expect(json['country'], 'IN');
     expect(json['createdAt'], '2026-08-05T00:00:00.000Z');
     expect(json['updatedAt'], '2026-08-05T10:00:00.000Z');
+    expect(json['identificationStatus'], 'found');
+    expect(json['ingredientSource'], 'openFoodFacts');
+    expect(json['verificationStatus'], 'unknown');
   });
 
   test('Product is immutable and supports copyWith', () {

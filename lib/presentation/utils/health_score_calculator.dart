@@ -1,4 +1,5 @@
 import '../../models/health_score.dart';
+import '../../models/ingredient.dart';
 import '../../models/nutrition.dart';
 
 /// Deterministic, rule-based health assessment for a scanned product.
@@ -15,7 +16,7 @@ class HealthScoreCalculator {
 
   HealthScore calculate({
     required Nutrition? nutrition,
-    List<String>? ingredients,
+    List<Ingredient>? ingredients,
   }) {
     final positives = <String>[];
     final warnings = <String>[];
@@ -158,7 +159,7 @@ class HealthScoreCalculator {
 
   /// Fallback when no nutrition panel is available — uses the ingredient
   /// list length as a light proxy for processing.
-  HealthScore _scoreWithoutNutrition(List<String>? ingredients) {
+  HealthScore _scoreWithoutNutrition(List<Ingredient>? ingredients) {
     final hasIngredients = ingredients != null && ingredients.isNotEmpty;
     if (!hasIngredients) {
       return const HealthScore(

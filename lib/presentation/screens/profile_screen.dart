@@ -7,7 +7,7 @@ import '../../shared/enums/auth_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../providers/auth_providers.dart';
-import '../providers/history_providers.dart';
+import '../providers/synced_history_providers.dart';
 import '../widgets/auth_sheet.dart';
 
 /// Profile tab: account status, optional sign-in (guest / Google / email)
@@ -40,7 +40,7 @@ class _SignedInView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final scansAsync = ref.watch(scanHistoryControllerProvider);
+    final scansAsync = ref.watch(authAwareScanHistoryProvider);
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -116,7 +116,7 @@ class _SignedInView extends ConsumerWidget {
             ),
             subtitle: Text(
               'Works offline — no account needed.',
-              style: textTheme.bodySmall?.copyWith(
+              style: textTheme.bodyMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
             ),
@@ -183,12 +183,13 @@ class _ProviderBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: scheme.onSecondaryContainer),
-          const SizedBox(width: 4),
+          Icon(icon, size: 16, color: scheme.onSecondaryContainer),
+          const SizedBox(width: 6),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: scheme.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
                 ),
           ),
         ],
@@ -258,7 +259,10 @@ class _SignedOutViewState extends ConsumerState<_SignedOutView> {
           Text(
             _error!,
             textAlign: TextAlign.center,
-            style: textTheme.bodySmall?.copyWith(color: scheme.error),
+            style: textTheme.bodyMedium?.copyWith(
+              color: scheme.error,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: AppSpacing.sm),
         ],

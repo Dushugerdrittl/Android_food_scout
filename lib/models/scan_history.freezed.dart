@@ -21,6 +21,9 @@ ScanHistory _$ScanHistoryFromJson(Map<String, dynamic> json) {
 
 /// @nodoc
 mixin _$ScanHistory {
+  /// Owning user's UID. Empty for guest users.
+  String get userId => throw _privateConstructorUsedError;
+
   /// EAN-13 (or GTIN) barcode of the scanned product.
   String get barcode => throw _privateConstructorUsedError;
 
@@ -35,6 +38,11 @@ mixin _$ScanHistory {
 
   /// Health assessment computed at scan time.
   HealthScore? get healthScore => throw _privateConstructorUsedError;
+
+  /// Outcome of the search (found / not found / error) — used to color-code
+  /// history entries. Defaults to [SearchStatus.found] so existing records
+  /// without this field render green.
+  SearchStatus get searchStatus => throw _privateConstructorUsedError;
 
   /// Serializes this ScanHistory to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -55,10 +63,12 @@ abstract class $ScanHistoryCopyWith<$Res> {
   @useResult
   $Res call({
     String barcode,
+    String userId,
     DateTime scanTime,
     String? productName,
     String? image,
     HealthScore? healthScore,
+    SearchStatus searchStatus,
   });
 
   $HealthScoreCopyWith<$Res>? get healthScore;
@@ -80,16 +90,22 @@ class _$ScanHistoryCopyWithImpl<$Res, $Val extends ScanHistory>
   @override
   $Res call({
     Object? barcode = null,
+    Object? userId = null,
     Object? scanTime = null,
     Object? productName = freezed,
     Object? image = freezed,
     Object? healthScore = freezed,
+    Object? searchStatus = null,
   }) {
     return _then(
       _value.copyWith(
             barcode: null == barcode
                 ? _value.barcode
                 : barcode // ignore: cast_nullable_to_non_nullable
+                      as String,
+            userId: null == userId
+                ? _value.userId
+                : userId // ignore: cast_nullable_to_non_nullable
                       as String,
             scanTime: null == scanTime
                 ? _value.scanTime
@@ -107,6 +123,10 @@ class _$ScanHistoryCopyWithImpl<$Res, $Val extends ScanHistory>
                 ? _value.healthScore
                 : healthScore // ignore: cast_nullable_to_non_nullable
                       as HealthScore?,
+            searchStatus: null == searchStatus
+                ? _value.searchStatus
+                : searchStatus // ignore: cast_nullable_to_non_nullable
+                      as SearchStatus,
           )
           as $Val,
     );
@@ -138,10 +158,12 @@ abstract class _$$ScanHistoryImplCopyWith<$Res>
   @useResult
   $Res call({
     String barcode,
+    String userId,
     DateTime scanTime,
     String? productName,
     String? image,
     HealthScore? healthScore,
+    SearchStatus searchStatus,
   });
 
   @override
@@ -163,16 +185,22 @@ class __$$ScanHistoryImplCopyWithImpl<$Res>
   @override
   $Res call({
     Object? barcode = null,
+    Object? userId = null,
     Object? scanTime = null,
     Object? productName = freezed,
     Object? image = freezed,
     Object? healthScore = freezed,
+    Object? searchStatus = null,
   }) {
     return _then(
       _$ScanHistoryImpl(
         barcode: null == barcode
             ? _value.barcode
             : barcode // ignore: cast_nullable_to_non_nullable
+                  as String,
+        userId: null == userId
+            ? _value.userId
+            : userId // ignore: cast_nullable_to_non_nullable
                   as String,
         scanTime: null == scanTime
             ? _value.scanTime
@@ -190,6 +218,10 @@ class __$$ScanHistoryImplCopyWithImpl<$Res>
             ? _value.healthScore
             : healthScore // ignore: cast_nullable_to_non_nullable
                   as HealthScore?,
+        searchStatus: null == searchStatus
+            ? _value.searchStatus
+            : searchStatus // ignore: cast_nullable_to_non_nullable
+                  as SearchStatus,
       ),
     );
   }
@@ -200,15 +232,21 @@ class __$$ScanHistoryImplCopyWithImpl<$Res>
 @JsonSerializable(explicitToJson: true)
 class _$ScanHistoryImpl implements _ScanHistory {
   const _$ScanHistoryImpl({
+    required this.userId,
     required this.barcode,
     required this.scanTime,
     this.productName,
     this.image,
     this.healthScore,
+    this.searchStatus = SearchStatus.found,
   });
 
   factory _$ScanHistoryImpl.fromJson(Map<String, dynamic> json) =>
       _$$ScanHistoryImplFromJson(json);
+
+  /// Owning user's UID. Empty for guest users.
+  @override
+  final String userId;
 
   /// EAN-13 (or GTIN) barcode of the scanned product.
   @override
@@ -230,9 +268,16 @@ class _$ScanHistoryImpl implements _ScanHistory {
   @override
   final HealthScore? healthScore;
 
+  /// Outcome of the search (found / not found / error) — used to color-code
+  /// history entries. Defaults to [SearchStatus.found] so existing records
+  /// without this field render green.
+  @override
+  @JsonKey()
+  final SearchStatus searchStatus;
+
   @override
   String toString() {
-    return 'ScanHistory(barcode: $barcode, scanTime: $scanTime, productName: $productName, image: $image, healthScore: $healthScore)';
+    return 'ScanHistory(userId: $userId, barcode: $barcode, scanTime: $scanTime, productName: $productName, image: $image, healthScore: $healthScore, searchStatus: $searchStatus)';
   }
 
   @override
@@ -240,6 +285,7 @@ class _$ScanHistoryImpl implements _ScanHistory {
     return identical(this, other) ||
         (other.runtimeType == runtimeType &&
             other is _$ScanHistoryImpl &&
+            (identical(other.userId, userId) || other.userId == userId) &&
             (identical(other.barcode, barcode) || other.barcode == barcode) &&
             (identical(other.scanTime, scanTime) ||
                 other.scanTime == scanTime) &&
@@ -247,18 +293,22 @@ class _$ScanHistoryImpl implements _ScanHistory {
                 other.productName == productName) &&
             (identical(other.image, image) || other.image == image) &&
             (identical(other.healthScore, healthScore) ||
-                other.healthScore == healthScore));
+                other.healthScore == healthScore) &&
+            (identical(other.searchStatus, searchStatus) ||
+                other.searchStatus == searchStatus));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
   int get hashCode => Object.hash(
     runtimeType,
+    userId,
     barcode,
     scanTime,
     productName,
     image,
     healthScore,
+    searchStatus,
   );
 
   /// Create a copy of ScanHistory
@@ -277,15 +327,21 @@ class _$ScanHistoryImpl implements _ScanHistory {
 
 abstract class _ScanHistory implements ScanHistory {
   const factory _ScanHistory({
+    required final String userId,
     required final String barcode,
     required final DateTime scanTime,
     final String? productName,
     final String? image,
     final HealthScore? healthScore,
+    final SearchStatus searchStatus,
   }) = _$ScanHistoryImpl;
 
   factory _ScanHistory.fromJson(Map<String, dynamic> json) =
       _$ScanHistoryImpl.fromJson;
+
+  /// Owning user's UID. Empty for guest users.
+  @override
+  String get userId;
 
   /// EAN-13 (or GTIN) barcode of the scanned product.
   @override
@@ -306,6 +362,12 @@ abstract class _ScanHistory implements ScanHistory {
   /// Health assessment computed at scan time.
   @override
   HealthScore? get healthScore;
+
+  /// Outcome of the search (found / not found / error) — used to color-code
+  /// history entries. Defaults to [SearchStatus.found] so existing records
+  /// without this field render green.
+  @override
+  SearchStatus get searchStatus;
 
   /// Create a copy of ScanHistory
   /// with the given fields replaced by the non-null parameter values.

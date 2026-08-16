@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scout_analysis/models/cached_product.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/services/firebase/firestore/converters/product_cache_converter.dart';
@@ -10,7 +11,10 @@ const _product = Product(
   brand: 'Nestlé Maggi',
   imageUrl: 'https://example.com/front.png',
   nutrition: Nutrition(calories: 375, protein: 8.5, sodium: 450),
-  ingredients: ['noodles', 'spices'],
+  ingredients: [
+    Ingredient(id: 'noodles', name: 'noodles'),
+    Ingredient(id: 'spices', name: 'spices'),
+  ],
   categories: ['instant-noodles', 'snacks'],
   country: 'IN',
 );

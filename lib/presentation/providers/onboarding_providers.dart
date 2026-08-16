@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/hive_boxes.dart';
 import '../../core/utils/result.dart';
+import '../../services/cache/offline_cache_database.dart';
 import 'auth_providers.dart';
 
 /// Which auth action is currently in flight on the onboarding screen.
@@ -88,7 +90,7 @@ class OnboardingController extends Notifier<OnboardingState> {
     try {
       final result = await operation();
       return switch (result) {
-        Success() => true,
+        Success() => _markOnboardingComplete(),
         Failure() => _handleFailure(result as Failure),
       };
     } catch (_) {
@@ -100,6 +102,23 @@ class OnboardingController extends Notifier<OnboardingState> {
       return false;
     }
   }
+
+  /// Persists that onboarding has been completed so the splash screen skips
+  /// this flow on next launch. Best-effort: a persistence failure must not
+  /// block the user from entering the app, so we always return `true`.
+  bool _markOnboardingComplete() {
+    final db = OfflineCacheDatabase.instance;
+    if (db.isInitialized) {
+      db.settings.put(SettingsKeys.onboardingCompleted, true);
+    }
+    return true;
+  }
+
+  /// Completes onboarding without authenticating (the "Skip" action).
+  ///
+  /// Saves the completion flag and returns `true` so callers navigate into the
+  /// app shell immediately.
+  bool skipOnboarding() => _markOnboardingComplete();
 
   bool _handleFailure(Failure failure) {
     state = state.copyWith(busy: AuthBusyAction.none, error: failure.error.message);

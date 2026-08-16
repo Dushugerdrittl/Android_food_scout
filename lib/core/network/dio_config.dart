@@ -25,6 +25,13 @@ class DioConfig {
     this.additionalHeaders = const {'Accept': 'application/json'},
   });
 
+  /// Timeouts for low-latency provider-chain links.
+  ///
+  /// Shorter than the app-wide default (20 s) so a dead/unresponsive provider
+  /// fails fast and the fallback chain moves on — instead of multiplying an
+  /// outage by per-provider timeouts × retries × backoff.
+  static const Duration chainLinkTimeout = Duration(seconds: 6);
+
   /// Base URL for all requests (may be empty for path-absolute calls).
   final String baseUrl;
 

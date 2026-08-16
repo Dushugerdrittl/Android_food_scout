@@ -10,7 +10,9 @@ import '../widgets/empty_state.dart';
 import '../widgets/error_retry.dart';
 import '../widgets/product_image.dart';
 
-/// Text search screen against the product data provider (Open Food Facts).
+/// Text search screen against the offline-first pipeline — the on-device
+/// cache (so previously scanned products stay searchable offline) plus the
+/// remote provider chain.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -127,13 +129,15 @@ class _ProductResultTile extends StatelessWidget {
             ? null
             : Text(
                 product.brand!,
-                style: textTheme.bodySmall?.copyWith(
+                style: textTheme.bodyMedium?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
         trailing: Text(
           product.barcode,
-          style: textTheme.labelSmall?.copyWith(color: scheme.outline),
+          style: textTheme.labelMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
       ),
     );

@@ -27,6 +27,10 @@ mixin _$Product {
   /// Product name, e.g. 'Maggi 2 Minute Noodles Masala'.
   String get name => throw _privateConstructorUsedError;
 
+  /// Product identification status in the database/lookup.
+  ProductIdentificationStatus get identificationStatus =>
+      throw _privateConstructorUsedError;
+
   /// Brand, e.g. 'Nestlé Maggi'.
   String? get brand => throw _privateConstructorUsedError;
 
@@ -36,8 +40,8 @@ mixin _$Product {
   /// Nutrition facts as reported on the label.
   Nutrition? get nutrition => throw _privateConstructorUsedError;
 
-  /// Raw ingredient list from the label.
-  List<String>? get ingredients => throw _privateConstructorUsedError;
+  /// Structured ingredient list with metadata (source, confidence, status).
+  List<Ingredient>? get ingredients => throw _privateConstructorUsedError;
 
   /// Product categories (e.g. ['Instant Noodles', 'Snacks']).
   List<String>? get categories => throw _privateConstructorUsedError;
@@ -50,6 +54,19 @@ mixin _$Product {
 
   /// When the product record was last updated (UTC).
   DateTime? get updatedAt => throw _privateConstructorUsedError;
+
+  /// Primary source of ingredient data for this product.
+  IngredientSource get ingredientSource => throw _privateConstructorUsedError;
+
+  /// Overall confidence level (0.0-1.0) for this product's ingredient data.
+  double? get confidence => throw _privateConstructorUsedError;
+
+  /// Verification status of this product's ingredient data.
+  VerificationStatus get verificationStatus =>
+      throw _privateConstructorUsedError;
+
+  /// When this product's ingredient data was last updated (UTC).
+  DateTime? get ingredientLastUpdated => throw _privateConstructorUsedError;
 
   /// Serializes this Product to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -68,14 +85,19 @@ abstract class $ProductCopyWith<$Res> {
   $Res call({
     String barcode,
     String name,
+    ProductIdentificationStatus identificationStatus,
     String? brand,
     String? imageUrl,
     Nutrition? nutrition,
-    List<String>? ingredients,
+    List<Ingredient>? ingredients,
     List<String>? categories,
     String? country,
     DateTime? createdAt,
     DateTime? updatedAt,
+    IngredientSource ingredientSource,
+    double? confidence,
+    VerificationStatus verificationStatus,
+    DateTime? ingredientLastUpdated,
   });
 
   $NutritionCopyWith<$Res>? get nutrition;
@@ -98,6 +120,7 @@ class _$ProductCopyWithImpl<$Res, $Val extends Product>
   $Res call({
     Object? barcode = null,
     Object? name = null,
+    Object? identificationStatus = null,
     Object? brand = freezed,
     Object? imageUrl = freezed,
     Object? nutrition = freezed,
@@ -106,6 +129,10 @@ class _$ProductCopyWithImpl<$Res, $Val extends Product>
     Object? country = freezed,
     Object? createdAt = freezed,
     Object? updatedAt = freezed,
+    Object? ingredientSource = null,
+    Object? confidence = freezed,
+    Object? verificationStatus = null,
+    Object? ingredientLastUpdated = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -117,6 +144,10 @@ class _$ProductCopyWithImpl<$Res, $Val extends Product>
                 ? _value.name
                 : name // ignore: cast_nullable_to_non_nullable
                       as String,
+            identificationStatus: null == identificationStatus
+                ? _value.identificationStatus
+                : identificationStatus // ignore: cast_nullable_to_non_nullable
+                      as ProductIdentificationStatus,
             brand: freezed == brand
                 ? _value.brand
                 : brand // ignore: cast_nullable_to_non_nullable
@@ -132,7 +163,7 @@ class _$ProductCopyWithImpl<$Res, $Val extends Product>
             ingredients: freezed == ingredients
                 ? _value.ingredients
                 : ingredients // ignore: cast_nullable_to_non_nullable
-                      as List<String>?,
+                      as List<Ingredient>?,
             categories: freezed == categories
                 ? _value.categories
                 : categories // ignore: cast_nullable_to_non_nullable
@@ -148,6 +179,22 @@ class _$ProductCopyWithImpl<$Res, $Val extends Product>
             updatedAt: freezed == updatedAt
                 ? _value.updatedAt
                 : updatedAt // ignore: cast_nullable_to_non_nullable
+                      as DateTime?,
+            ingredientSource: null == ingredientSource
+                ? _value.ingredientSource
+                : ingredientSource // ignore: cast_nullable_to_non_nullable
+                      as IngredientSource,
+            confidence: freezed == confidence
+                ? _value.confidence
+                : confidence // ignore: cast_nullable_to_non_nullable
+                      as double?,
+            verificationStatus: null == verificationStatus
+                ? _value.verificationStatus
+                : verificationStatus // ignore: cast_nullable_to_non_nullable
+                      as VerificationStatus,
+            ingredientLastUpdated: freezed == ingredientLastUpdated
+                ? _value.ingredientLastUpdated
+                : ingredientLastUpdated // ignore: cast_nullable_to_non_nullable
                       as DateTime?,
           )
           as $Val,
@@ -180,14 +227,19 @@ abstract class _$$ProductImplCopyWith<$Res> implements $ProductCopyWith<$Res> {
   $Res call({
     String barcode,
     String name,
+    ProductIdentificationStatus identificationStatus,
     String? brand,
     String? imageUrl,
     Nutrition? nutrition,
-    List<String>? ingredients,
+    List<Ingredient>? ingredients,
     List<String>? categories,
     String? country,
     DateTime? createdAt,
     DateTime? updatedAt,
+    IngredientSource ingredientSource,
+    double? confidence,
+    VerificationStatus verificationStatus,
+    DateTime? ingredientLastUpdated,
   });
 
   @override
@@ -210,6 +262,7 @@ class __$$ProductImplCopyWithImpl<$Res>
   $Res call({
     Object? barcode = null,
     Object? name = null,
+    Object? identificationStatus = null,
     Object? brand = freezed,
     Object? imageUrl = freezed,
     Object? nutrition = freezed,
@@ -218,6 +271,10 @@ class __$$ProductImplCopyWithImpl<$Res>
     Object? country = freezed,
     Object? createdAt = freezed,
     Object? updatedAt = freezed,
+    Object? ingredientSource = null,
+    Object? confidence = freezed,
+    Object? verificationStatus = null,
+    Object? ingredientLastUpdated = freezed,
   }) {
     return _then(
       _$ProductImpl(
@@ -229,6 +286,10 @@ class __$$ProductImplCopyWithImpl<$Res>
             ? _value.name
             : name // ignore: cast_nullable_to_non_nullable
                   as String,
+        identificationStatus: null == identificationStatus
+            ? _value.identificationStatus
+            : identificationStatus // ignore: cast_nullable_to_non_nullable
+                  as ProductIdentificationStatus,
         brand: freezed == brand
             ? _value.brand
             : brand // ignore: cast_nullable_to_non_nullable
@@ -244,7 +305,7 @@ class __$$ProductImplCopyWithImpl<$Res>
         ingredients: freezed == ingredients
             ? _value._ingredients
             : ingredients // ignore: cast_nullable_to_non_nullable
-                  as List<String>?,
+                  as List<Ingredient>?,
         categories: freezed == categories
             ? _value._categories
             : categories // ignore: cast_nullable_to_non_nullable
@@ -261,6 +322,22 @@ class __$$ProductImplCopyWithImpl<$Res>
             ? _value.updatedAt
             : updatedAt // ignore: cast_nullable_to_non_nullable
                   as DateTime?,
+        ingredientSource: null == ingredientSource
+            ? _value.ingredientSource
+            : ingredientSource // ignore: cast_nullable_to_non_nullable
+                  as IngredientSource,
+        confidence: freezed == confidence
+            ? _value.confidence
+            : confidence // ignore: cast_nullable_to_non_nullable
+                  as double?,
+        verificationStatus: null == verificationStatus
+            ? _value.verificationStatus
+            : verificationStatus // ignore: cast_nullable_to_non_nullable
+                  as VerificationStatus,
+        ingredientLastUpdated: freezed == ingredientLastUpdated
+            ? _value.ingredientLastUpdated
+            : ingredientLastUpdated // ignore: cast_nullable_to_non_nullable
+                  as DateTime?,
       ),
     );
   }
@@ -273,14 +350,19 @@ class _$ProductImpl implements _Product {
   const _$ProductImpl({
     required this.barcode,
     required this.name,
+    this.identificationStatus = ProductIdentificationStatus.unknown,
     this.brand,
     this.imageUrl,
     this.nutrition,
-    final List<String>? ingredients,
+    final List<Ingredient>? ingredients,
     final List<String>? categories,
     this.country,
     this.createdAt,
     this.updatedAt,
+    this.ingredientSource = IngredientSource.unknown,
+    this.confidence,
+    this.verificationStatus = VerificationStatus.unknown,
+    this.ingredientLastUpdated,
   }) : _ingredients = ingredients,
        _categories = categories;
 
@@ -295,6 +377,11 @@ class _$ProductImpl implements _Product {
   @override
   final String name;
 
+  /// Product identification status in the database/lookup.
+  @override
+  @JsonKey()
+  final ProductIdentificationStatus identificationStatus;
+
   /// Brand, e.g. 'Nestlé Maggi'.
   @override
   final String? brand;
@@ -307,12 +394,12 @@ class _$ProductImpl implements _Product {
   @override
   final Nutrition? nutrition;
 
-  /// Raw ingredient list from the label.
-  final List<String>? _ingredients;
+  /// Structured ingredient list with metadata (source, confidence, status).
+  final List<Ingredient>? _ingredients;
 
-  /// Raw ingredient list from the label.
+  /// Structured ingredient list with metadata (source, confidence, status).
   @override
-  List<String>? get ingredients {
+  List<Ingredient>? get ingredients {
     final value = _ingredients;
     if (value == null) return null;
     if (_ingredients is EqualUnmodifiableListView) return _ingredients;
@@ -345,9 +432,27 @@ class _$ProductImpl implements _Product {
   @override
   final DateTime? updatedAt;
 
+  /// Primary source of ingredient data for this product.
+  @override
+  @JsonKey()
+  final IngredientSource ingredientSource;
+
+  /// Overall confidence level (0.0-1.0) for this product's ingredient data.
+  @override
+  final double? confidence;
+
+  /// Verification status of this product's ingredient data.
+  @override
+  @JsonKey()
+  final VerificationStatus verificationStatus;
+
+  /// When this product's ingredient data was last updated (UTC).
+  @override
+  final DateTime? ingredientLastUpdated;
+
   @override
   String toString() {
-    return 'Product(barcode: $barcode, name: $name, brand: $brand, imageUrl: $imageUrl, nutrition: $nutrition, ingredients: $ingredients, categories: $categories, country: $country, createdAt: $createdAt, updatedAt: $updatedAt)';
+    return 'Product(barcode: $barcode, name: $name, identificationStatus: $identificationStatus, brand: $brand, imageUrl: $imageUrl, nutrition: $nutrition, ingredients: $ingredients, categories: $categories, country: $country, createdAt: $createdAt, updatedAt: $updatedAt, ingredientSource: $ingredientSource, confidence: $confidence, verificationStatus: $verificationStatus, ingredientLastUpdated: $ingredientLastUpdated)';
   }
 
   @override
@@ -357,6 +462,8 @@ class _$ProductImpl implements _Product {
             other is _$ProductImpl &&
             (identical(other.barcode, barcode) || other.barcode == barcode) &&
             (identical(other.name, name) || other.name == name) &&
+            (identical(other.identificationStatus, identificationStatus) ||
+                other.identificationStatus == identificationStatus) &&
             (identical(other.brand, brand) || other.brand == brand) &&
             (identical(other.imageUrl, imageUrl) ||
                 other.imageUrl == imageUrl) &&
@@ -374,7 +481,15 @@ class _$ProductImpl implements _Product {
             (identical(other.createdAt, createdAt) ||
                 other.createdAt == createdAt) &&
             (identical(other.updatedAt, updatedAt) ||
-                other.updatedAt == updatedAt));
+                other.updatedAt == updatedAt) &&
+            (identical(other.ingredientSource, ingredientSource) ||
+                other.ingredientSource == ingredientSource) &&
+            (identical(other.confidence, confidence) ||
+                other.confidence == confidence) &&
+            (identical(other.verificationStatus, verificationStatus) ||
+                other.verificationStatus == verificationStatus) &&
+            (identical(other.ingredientLastUpdated, ingredientLastUpdated) ||
+                other.ingredientLastUpdated == ingredientLastUpdated));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -383,6 +498,7 @@ class _$ProductImpl implements _Product {
     runtimeType,
     barcode,
     name,
+    identificationStatus,
     brand,
     imageUrl,
     nutrition,
@@ -391,6 +507,10 @@ class _$ProductImpl implements _Product {
     country,
     createdAt,
     updatedAt,
+    ingredientSource,
+    confidence,
+    verificationStatus,
+    ingredientLastUpdated,
   );
 
   /// Create a copy of Product
@@ -411,14 +531,19 @@ abstract class _Product implements Product {
   const factory _Product({
     required final String barcode,
     required final String name,
+    final ProductIdentificationStatus identificationStatus,
     final String? brand,
     final String? imageUrl,
     final Nutrition? nutrition,
-    final List<String>? ingredients,
+    final List<Ingredient>? ingredients,
     final List<String>? categories,
     final String? country,
     final DateTime? createdAt,
     final DateTime? updatedAt,
+    final IngredientSource ingredientSource,
+    final double? confidence,
+    final VerificationStatus verificationStatus,
+    final DateTime? ingredientLastUpdated,
   }) = _$ProductImpl;
 
   factory _Product.fromJson(Map<String, dynamic> json) = _$ProductImpl.fromJson;
@@ -430,6 +555,10 @@ abstract class _Product implements Product {
   /// Product name, e.g. 'Maggi 2 Minute Noodles Masala'.
   @override
   String get name;
+
+  /// Product identification status in the database/lookup.
+  @override
+  ProductIdentificationStatus get identificationStatus;
 
   /// Brand, e.g. 'Nestlé Maggi'.
   @override
@@ -443,9 +572,9 @@ abstract class _Product implements Product {
   @override
   Nutrition? get nutrition;
 
-  /// Raw ingredient list from the label.
+  /// Structured ingredient list with metadata (source, confidence, status).
   @override
-  List<String>? get ingredients;
+  List<Ingredient>? get ingredients;
 
   /// Product categories (e.g. ['Instant Noodles', 'Snacks']).
   @override
@@ -462,6 +591,22 @@ abstract class _Product implements Product {
   /// When the product record was last updated (UTC).
   @override
   DateTime? get updatedAt;
+
+  /// Primary source of ingredient data for this product.
+  @override
+  IngredientSource get ingredientSource;
+
+  /// Overall confidence level (0.0-1.0) for this product's ingredient data.
+  @override
+  double? get confidence;
+
+  /// Verification status of this product's ingredient data.
+  @override
+  VerificationStatus get verificationStatus;
+
+  /// When this product's ingredient data was last updated (UTC).
+  @override
+  DateTime? get ingredientLastUpdated;
 
   /// Create a copy of Product
   /// with the given fields replaced by the non-null parameter values.

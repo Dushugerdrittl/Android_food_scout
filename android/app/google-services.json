@@ -12,7 +12,20 @@
           "package_name": "com.scoutanalysis.scout_analysis"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1085153177128-fcmfsl7ev06vonad5bjj64inrovo0ei5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.scoutanalysis.scout_analysis",
+            "certificate_hash": "de5bc5d5f7894548e337f7c5051b4b5b4b18a90a"
+          }
+        },
+        {
+          "client_id": "1085153177128-42u3uek1r7aab1n82q6ajhfon40mfl8k.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAK7XRDxy0NYe-g-yWZtVLEdDcIeTzwPLA"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1085153177128-42u3uek1r7aab1n82q6ajhfon40mfl8k.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

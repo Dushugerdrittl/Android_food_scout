@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/utils/formatters.dart';
 import '../../models/scan_history.dart';
+import '../../models/user_choice.dart';
 import '../../theme/app_spacing.dart';
 import 'health_score_gauge.dart';
 import 'product_image.dart';
@@ -10,14 +11,40 @@ import 'product_image.dart';
 class ScanHistoryTile extends StatelessWidget {
   const ScanHistoryTile({super.key, required this.scan, this.onTap});
 
-  final ScanHistory scan;
+  const ScanHistoryTile.fromChoice({
+    super.key,
+    required UserChoice choice,
+    this.onTap,
+  }) : scan = choice;
+
+  final dynamic scan; // Can be ScanHistory or UserChoice
   final VoidCallback? onTap;
+
+  String get _barcode {
+    if (scan is ScanHistory) return scan.barcode;
+    if (scan is UserChoice) return scan.id;
+    return '...';
+  }
+
+  String? get _productName => scan.productName;
+  String? get _imageUrl {
+    if (scan is ScanHistory) return scan.image;
+    return null; // UserChoice doesn't store image
+  }
+
+  DateTime get _scanTime => scan.scannedAt ?? scan.scanTime;
+
+  int? get _score {
+    if (scan is ScanHistory) return scan.healthScore?.overallScore?.toInt();
+    if (scan is UserChoice) return scan.score;
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final score = scan.healthScore?.overallScore?.toInt();
+    final score = _score;
 
     return Card(
       child: ListTile(
@@ -27,13 +54,13 @@ class ScanHistoryTile extends StatelessWidget {
           vertical: AppSpacing.xs,
         ),
         leading: ProductImage(
-          imageUrl: scan.image,
+          imageUrl: _imageUrl,
           width: 56,
           height: 56,
           borderRadius: AppSpacing.radiusSm,
         ),
         title: Text(
-          scan.productName ?? 'Unknown product',
+          _productName ?? 'Unknown product',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: textTheme.titleMedium,
@@ -41,8 +68,11 @@ class ScanHistoryTile extends StatelessWidget {
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Text(
-            '${scan.barcode}  •  ${_formatScanTime(scan.scanTime)}',
-            style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            '$_barcode  •  ${_formatScanTime(_scanTime)}',
+            style: textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+            overflow: TextOverflow.ellipsis,
           ),
         ),
         trailing: score == null

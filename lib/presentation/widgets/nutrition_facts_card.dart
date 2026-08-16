@@ -27,8 +27,9 @@ class NutritionFactsCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'per ${nutrition.servingSize!}',
-                style: textTheme.bodySmall?.copyWith(
+                style: textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -78,7 +79,7 @@ class NutritionFactsCard extends StatelessWidget {
               const Divider(height: AppSpacing.lg),
               Text(
                 'No nutrition data reported for this product.',
-                style: textTheme.bodySmall?.copyWith(
+                style: textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),

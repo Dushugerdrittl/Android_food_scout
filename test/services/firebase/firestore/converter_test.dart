@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scout_analysis/domain/entities/additive.dart';
 import 'package:scout_analysis/domain/entities/auth_user.dart';
 import 'package:scout_analysis/domain/entities/scan_record.dart';
+import 'package:scout_analysis/models/health_score.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/services/firebase/firestore/converters/additive_converter.dart';
@@ -12,6 +14,7 @@ import 'package:scout_analysis/services/firebase/firestore/converters/scan_recor
 import 'package:scout_analysis/services/firebase/firestore/firestore_paths.dart';
 import 'package:scout_analysis/shared/enums/additive_risk.dart';
 import 'package:scout_analysis/shared/enums/auth_provider.dart';
+import 'package:scout_analysis/shared/enums/search_status.dart';
 
 void main() {
   group('AdditiveConverter', () {
@@ -104,7 +107,11 @@ void main() {
           fat: 14,
           sodium: 800,
         ),
-        ingredients: const ['Wheat flour', 'Palm oil', 'Salt'],
+        ingredients: const [
+          Ingredient(id: 'wheat_flour', name: 'Wheat flour'),
+          Ingredient(id: 'palm_oil', name: 'Palm oil'),
+          Ingredient(id: 'salt', name: 'Salt'),
+        ],
         categories: const ['Instant Noodles', 'Snacks'],
         country: 'IN',
         createdAt: DateTime.utc(2026, 8, 6),
@@ -142,7 +149,7 @@ void main() {
   group('ScanRecordConverter', () {
     const converter = ScanRecordConverter();
 
-    test('round-trips a scan with a resolved product', () {
+    test('round-trips a scan with all UI fields', () {
       final scannedAt = DateTime.utc(2026, 8, 4, 17, 30, 0);
       final record = ScanRecord(
         barcode: '8901058000818',
@@ -153,6 +160,16 @@ void main() {
           name: 'Maggi 2 Minute Noodles Masala',
           brand: 'Nestlé Maggi',
         ),
+        userId: 'uid-123',
+        productName: 'Maggi 2 Minute Noodles Masala',
+        image: 'https://example.com/maggi.png',
+        healthScore: const HealthScore(
+          overallScore: 72,
+          positives: ['High fibre'],
+          warnings: ['High sodium'],
+          recommendations: ['Consume in moderation'],
+        ),
+        searchStatus: SearchStatus.found,
       );
 
       final map = converter.toMap(record);
@@ -163,6 +180,12 @@ void main() {
       expect(restored.method, ScanMethod.camera);
       expect(restored.product, isNotNull);
       expect(restored.product!.name, 'Maggi 2 Minute Noodles Masala');
+      expect(restored.userId, 'uid-123');
+      expect(restored.productName, 'Maggi 2 Minute Noodles Masala');
+      expect(restored.image, 'https://example.com/maggi.png');
+      expect(restored.healthScore, isNotNull);
+      expect(restored.healthScore!.overallScore, 72);
+      expect(restored.searchStatus, SearchStatus.found);
     });
 
     test('round-trips a scan without a resolved product', () {

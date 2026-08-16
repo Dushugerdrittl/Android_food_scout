@@ -32,7 +32,9 @@ class SectionHeader extends StatelessWidget {
         if (actionLabel != null && onAction == null)
           Text(
             actionLabel!,
-            style: textTheme.labelMedium?.copyWith(color: scheme.outline),
+            style: textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
       ],
     );

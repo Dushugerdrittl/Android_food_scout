@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scout_analysis/models/ingredient.dart';
+import 'package:scout_analysis/shared/enums/ingredient_source.dart';
+import 'package:scout_analysis/shared/enums/ingredient_status.dart';
+import 'package:scout_analysis/shared/enums/verification_status.dart';
 
 void main() {
   final ingredient = Ingredient(
@@ -17,9 +20,14 @@ void main() {
       'https://www.fssai.gov.in/',
       'https://www.fao.org/food-additives/',
     ],
+    status: IngredientStatus.available,
+    source: IngredientSource.openFoodFacts,
+    confidence: 0.95,
+    lastUpdated: DateTime.utc(2026, 8, 5),
+    verificationStatus: VerificationStatus.verified,
   );
 
-  test('Ingredient JSON round-trips all 8 fields', () {
+  test('Ingredient JSON round-trips all fields', () {
     final json = ingredient.toJson();
     final decoded = Ingredient.fromJson(json);
 
@@ -32,11 +40,19 @@ void main() {
     expect(json['riskLevel'], 'low');
     expect(json['isAllergen'], false);
     expect(json['references'], hasLength(2));
+    expect(json['status'], 'available');
+    expect(json['source'], 'openFoodFacts');
+    expect(json['confidence'], 0.95);
+    expect(json['lastUpdated'], '2026-08-05T00:00:00.000Z');
+    expect(json['verificationStatus'], 'verified');
   });
 
-  test('Ingredient defaults isAllergen to false and supports copyWith', () {
+  test('Ingredient defaults and supports copyWith', () {
     final minimal = Ingredient(id: 'E100', name: 'Curcumin');
     expect(minimal.isAllergen, false);
+    expect(minimal.status, IngredientStatus.unknown);
+    expect(minimal.source, IngredientSource.unknown);
+    expect(minimal.verificationStatus, VerificationStatus.unknown);
 
     final flagged = minimal.copyWith(isAllergen: true);
     expect(flagged.isAllergen, true);

@@ -5,6 +5,7 @@ import 'package:scout_analysis/models/scan_history.dart';
 void main() {
   final scanTime = DateTime.utc(2026, 8, 5, 10, 30);
   final scanHistory = ScanHistory(
+    userId: '',
     barcode: '8901058000818',
     scanTime: scanTime,
     productName: 'Maggi 2 Minute Noodles Masala',
@@ -30,7 +31,7 @@ void main() {
   });
 
   test('ScanHistory defaults and supports copyWith', () {
-    final minimal = ScanHistory(barcode: '8901058000818', scanTime: scanTime);
+    final minimal = ScanHistory(userId: '', barcode: '8901058000818', scanTime: scanTime);
     expect(minimal.productName, isNull);
 
     final updated = minimal.copyWith(productName: 'Maggi Noodles');

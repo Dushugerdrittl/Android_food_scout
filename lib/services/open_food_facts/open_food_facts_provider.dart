@@ -1,11 +1,20 @@
+import 'dart:isolate';
+
 import 'package:dio/dio.dart';
 
 import '../../core/errors/failure.dart';
-import '../../core/network/api_exceptions.dart';
+import '../../core/logging.dart';
+import '../../core/network/dio_config.dart';
+import '../../core/network/dio_error_mapper.dart';
+import '../../core/network/dio_interceptors.dart';
 import '../../core/utils/result.dart';
 import '../../domain/repositories/product_data_provider.dart';
+import '../../models/ingredient.dart';
 import '../../models/nutrition.dart';
 import '../../models/product.dart';
+import '../../shared/enums/ingredient_source.dart';
+import '../../shared/enums/ingredient_status.dart';
+import '../../shared/enums/product_identification_status.dart';
 
 /// Open Food Facts implementation of [ProductDataProvider].
 ///
@@ -29,21 +38,35 @@ import '../../models/product.dart';
 /// Missing products (OFF `status: 0`, HTTP 404/410) surface as
 /// [NotFoundFailure]. Network/timeout errors → [NetworkFailure]. Downstream
 /// 5xx → [ServerFailure]. Unmappable payloads → [ParseFailure].
+///
+/// Ingredient availability is tracked via:
+/// - `Product.identificationStatus` — whether product was found
+/// - `Product.ingredientSource` — primary source of ingredient data
+/// - `Ingredient.status` — per-ingredient availability (available/missing/incomplete/unknown)
 class OpenFoodFactsProvider implements ProductDataProvider {
-  OpenFoodFactsProvider(this._dio);
+  OpenFoodFactsProvider(this._dio, {this.noRetry = false, AppLogger? logger})
+      : _logger = logger ?? AppLogger(category: 'OpenFoodFacts');
 
   static const String baseUrl = 'https://world.openfoodfacts.org';
 
   final Dio _dio;
+  final AppLogger _logger;
+
+  /// When true, requests opt out of the client's automatic retry (backoff) so
+  /// a chain link fails fast and the next provider is tried promptly.
+  final bool noRetry;
 
   @override
   Future<Result<Product>> lookupBarcode(String barcode) async {
+    final ctx = _logger.start('lookupBarcode', extra: {'barcode': barcode});
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '/api/v2/product/${Uri.encodeComponent(barcode)}.json',
+        options: _requestOptions(),
       );
       final data = response.data;
       if (data is! Map<String, dynamic>) {
+        ctx.warn('Unexpected response shape');
         return const Failure(
           ParseFailure('Unexpected response shape from Open Food Facts'),
         );
@@ -51,13 +74,29 @@ class OpenFoodFactsProvider implements ProductDataProvider {
       // OFF reports `status: 0` and no product payload for unregistered codes.
       final productJson = data['product'];
       if (data['status'] != 1 || productJson is! Map<String, dynamic>) {
+        ctx.success('not found', extra: {'status': data['status']});
         return Failure(
           NotFoundFailure('Product $barcode not found on Open Food Facts'),
         );
       }
-      return Success(_mapProduct(barcode, productJson));
+
+      ctx.success('found');
+      final product = await Isolate.run(
+        () => _mapProductInIsolate(_MapProductInput(barcode, productJson)),
+      );
+      return Success(product);
     } on DioException catch (e) {
-      return Failure(_mapError(e));
+      // A 404/410 simply means the barcode is not registered in Open Food
+      // Facts — a normal, expected outcome, not an error. Log it at INFO so it
+      // doesn't trigger the alarming ERROR-level box; only real network/server
+      // failures are logged as errors.
+      final statusCode = e.response?.statusCode;
+      if (statusCode == 404 || statusCode == 410) {
+        ctx.success('not found (HTTP $statusCode)');
+      } else {
+        ctx.error('network error', error: e);
+      }
+      return Failure(mapDioError(e));
     }
   }
 
@@ -66,6 +105,7 @@ class OpenFoodFactsProvider implements ProductDataProvider {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '/cgi/search.pl',
+        options: _requestOptions(),
         queryParameters: {
           'search_terms': query,
           'search_simple': '1',
@@ -86,56 +126,108 @@ class OpenFoodFactsProvider implements ProductDataProvider {
       for (final item in rawProducts) {
         if (item is Map<String, dynamic>) {
           final code = item['code']?.toString() ?? '';
-          results.add(_mapProduct(code, item));
+          results.add(
+            await Isolate.run(
+              () => _mapProductInIsolate(_MapProductInput(code, item)),
+            ),
+          );
         }
       }
       return Success(results);
     } on DioException catch (e) {
-      return Failure(_mapError(e));
+      return Failure(mapDioError(e));
     }
   }
 
-  // ── Mapping ────────────────────────────────────────────────────────────
+  /// Request options for this provider. Chain links pass `noRetry: true` so a
+  /// dead source fails fast instead of burning retry backoff per link.
+  /// Also applies the chain-link timeout (6s) so a slow provider fails fast.
+  Options _requestOptions() => Options(
+    extra: noRetry ? {RetryInterceptor.noRetryKey: true} : null,
+    receiveTimeout: DioConfig.chainLinkTimeout,
+    sendTimeout: DioConfig.chainLinkTimeout,
+  );
 
-  Product _mapProduct(String barcode, Map<String, dynamic> json) {
-    final name = _firstNonEmpty(
-          json,
-          ['product_name', 'product_name_en', 'generic_name'],
-        ) ??
-        barcode;
+  @override
+  Future<bool> isHealthy() async => true;
+}
+
+// ============================================================================
+// Background isolate mapping — heavy JSON → model off the main thread
+// ============================================================================
+
+/// Input for the isolate mapping function.
+class _MapProductInput {
+  const _MapProductInput(this.barcode, this.productJson);
+  final String barcode;
+  final Map<String, dynamic> productJson;
+}
+
+/// Runs in a background isolate to map raw OFF JSON to [Product].
+/// Must be a top-level/static function so it can be passed to [Isolate.run].
+Product _mapProductInIsolate(_MapProductInput input) {
+  return _OpenFoodFactsMapper._mapProduct(
+    input.barcode,
+    input.productJson,
+  );
+}
+
+/// Pure mapping logic — no Dio, no logging, no async. Safe to run in any isolate.
+class _OpenFoodFactsMapper {
+  static Product _mapProduct(String barcode, Map<String, dynamic> json) {
+    final name = _firstNonEmpty(json, [
+      'product_name',
+      'product_name_en',
+      'generic_name',
+    ]);
+    final brand = json['brands'] as String?;
+    final imageUrl = _firstNonEmpty(json, [
+      'image_front_url',
+      'image_url',
+      'image_small_url',
+    ]);
+    final ingredients = _mapIngredients(json);
+    final nutrition = _mapNutrition(json);
+    final categories = _mapTags(json['categories_tags']);
+    final country = _firstTag(json['countries_tags']);
+    final createdAt = _parseDateTime(json['created_datetime'] ?? json['created_t']);
+    final updatedAt = _parseDateTime(
+      json['last_modified_datetime'] ?? json['last_modified_t'],
+    );
+
     return Product(
       barcode: barcode,
-      name: name,
-      brand: _firstNonEmpty(json, ['brands']),
-      imageUrl: _firstNonEmpty(
-        json,
-        ['image_front_url', 'image_url', 'image_small_url'],
-      ),
-      ingredients: _mapIngredients(json),
-      nutrition: _mapNutrition(json),
-      categories: _mapTags(json['categories_tags']),
-      country: _firstTag(json['countries_tags']),
-      createdAt: _parseDateTime(
-        json['created_datetime'] ?? json['created_t'],
-      ),
-      updatedAt: _parseDateTime(
-        json['last_modified_datetime'] ?? json['last_modified_t'],
-      ),
+      name: name ?? 'Unknown product',
+      brand: brand,
+      imageUrl: imageUrl,
+      ingredients: ingredients,
+      nutrition: nutrition,
+      categories: categories,
+      country: country,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      identificationStatus: ProductIdentificationStatus.found,
+      ingredientSource: IngredientSource.openFoodFacts,
     );
   }
 
-  /// Ingredients from the structured `ingredients[]` array (label order),
-  /// falling back to the human-readable `ingredients_text` split on commas.
-  List<String>? _mapIngredients(Map<String, dynamic> json) {
+  static List<Ingredient>? _mapIngredients(Map<String, dynamic> json) {
     final rawList = json['ingredients'];
     if (rawList is List && rawList.isNotEmpty) {
-      final texts = <String>[];
+      final items = <Ingredient>[];
       for (final item in rawList) {
         if (item is Map && item['text'] is String) {
-          texts.add(item['text'] as String);
+          items.add(
+            Ingredient(
+              id: (item['id'] as String?) ?? (item['text'] as String),
+              name: item['text'] as String,
+              status: IngredientStatus.available,
+              source: IngredientSource.openFoodFacts,
+            ),
+          );
         }
       }
-      if (texts.isNotEmpty) return texts;
+      if (items.isNotEmpty) return items;
     }
     final text = json['ingredients_text'];
     if (text is String && text.trim().isNotEmpty) {
@@ -143,12 +235,20 @@ class OpenFoodFactsProvider implements ProductDataProvider {
           .split(',')
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
+          .map(
+            (name) => Ingredient(
+              id: name,
+              name: name,
+              status: IngredientStatus.available,
+              source: IngredientSource.openFoodFacts,
+            ),
+          )
           .toList();
     }
     return null;
   }
 
-  Nutrition? _mapNutrition(Map<String, dynamic> json) {
+  static Nutrition? _mapNutrition(Map<String, dynamic> json) {
     final n = json['nutriments'];
     if (n is! Map<String, dynamic>) return null;
 
@@ -176,7 +276,7 @@ class OpenFoodFactsProvider implements ProductDataProvider {
 
   /// Strips the `en:`/`fr:` language prefix from OFF tag strings
   /// (`en:instant-noodles` → `instant-noodles`).
-  List<String>? _mapTags(dynamic value) {
+  static List<String>? _mapTags(dynamic value) {
     if (value is! List) return null;
     final tags = <String>[];
     for (final item in value) {
@@ -188,17 +288,17 @@ class OpenFoodFactsProvider implements ProductDataProvider {
     return tags.isEmpty ? null : tags;
   }
 
-  String? _firstTag(dynamic value) {
+  static String? _firstTag(dynamic value) {
     final tags = _mapTags(value);
     return tags == null || tags.isEmpty ? null : tags.first;
   }
 
-  String _stripLanguagePrefix(String tag) {
+  static String _stripLanguagePrefix(String tag) {
     final index = tag.indexOf(':');
     return index == -1 ? tag : tag.substring(index + 1);
   }
 
-  String? _firstNonEmpty(Map<String, dynamic> json, List<String> keys) {
+  static String? _firstNonEmpty(Map<String, dynamic> json, List<String> keys) {
     for (final key in keys) {
       final value = json[key];
       if (value is String && value.trim().isNotEmpty) return value;
@@ -208,7 +308,7 @@ class OpenFoodFactsProvider implements ProductDataProvider {
 
   /// OFF sends both ISO-8601 strings (`created_datetime`) and epoch seconds
   /// (`created_t`). Normalizes both to UTC.
-  DateTime? _parseDateTime(dynamic value) {
+  static DateTime? _parseDateTime(dynamic value) {
     if (value is String && value.isNotEmpty) {
       return DateTime.tryParse(value)?.toUtc();
     }
@@ -219,34 +319,5 @@ class OpenFoodFactsProvider implements ProductDataProvider {
       );
     }
     return null;
-  }
-
-  // ── Error mapping ──────────────────────────────────────────────────────
-
-  /// Maps the normalized [ApiException] (attached to `DioException.error` by
-  /// the client's `ErrorNormalizingInterceptor`) to the matching [AppFailure].
-  AppFailure _mapError(DioException e) {
-    final error = e.error;
-    if (error is NetworkException) {
-      return NetworkFailure(error.message);
-    }
-    if (error is TimeoutException) {
-      return NetworkFailure(error.message);
-    }
-    if (error is ApiException) {
-      if (error.statusCode == 404 || error.statusCode == 410) {
-        return NotFoundFailure(error.message);
-      }
-      return ServerFailure(error.message);
-    }
-    // Defensive fallback when normalization hasn't run (bare Dio client).
-    if (e.type == DioExceptionType.connectionTimeout ||
-        e.type == DioExceptionType.sendTimeout ||
-        e.type == DioExceptionType.receiveTimeout ||
-        e.type == DioExceptionType.connectionError ||
-        e.type == DioExceptionType.unknown) {
-      return NetworkFailure(e.message ?? 'Network error');
-    }
-    return ServerFailure(e.message ?? 'Server error');
   }
 }

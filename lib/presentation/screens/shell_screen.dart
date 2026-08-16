@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/constants/hive_boxes.dart';
+import '../../services/cache/offline_cache_database.dart';
+
 /// Root scaffold hosting the four tab branches via a StatefulNavigationShell.
 ///
 /// Implemented as a StatelessWidget: the NavigationBar state lives in the
@@ -19,6 +22,7 @@ class ShellScreen extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         selectedIndex: navigationShell.currentIndex,
         onDestinationSelected: (index) {
+          _persistTab(index);
           // Re-tapping the active tab resets it to its initial branch.
           navigationShell.goBranch(
             index,
@@ -48,5 +52,14 @@ class ShellScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// Persists the active bottom-navigation tab so the app reopens on the
+  /// screen the user last viewed.
+  void _persistTab(int index) {
+    final db = OfflineCacheDatabase.instance;
+    if (db.isInitialized) {
+      db.settings.put(SettingsKeys.lastTabIndex, index);
+    }
   }
 }

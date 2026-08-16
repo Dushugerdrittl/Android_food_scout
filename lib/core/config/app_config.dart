@@ -15,6 +15,9 @@ class AppConfig {
 
   String get googleMlKitApiKey => dotenv.maybeGet('GOOGLE_MLKIT_API_KEY') ?? '';
 
+  /// Free-tier Spoonacular API key (optional). Empty = provider skipped.
+  String get spoonacularApiKey => dotenv.maybeGet('SPOONACULAR_API_KEY') ?? '';
+
   String get appEnv => dotenv.maybeGet('APP_ENV') ?? 'dev';
 
   Duration get apiTimeout => Duration(

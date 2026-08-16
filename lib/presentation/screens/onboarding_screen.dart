@@ -30,7 +30,7 @@ const _slides = [
     subtitle:
         'Point the camera at any packaged product and pull up its complete '
         'profile in seconds.',
-    gradient: [Color(0xFF1B5E20), Color(0xFF2E7D32)],
+    gradient: [AppColors.primaryDark, AppColors.primary],
   ),
   _OnboardingSlide(
     icon: Icons.analytics_rounded,
@@ -38,7 +38,7 @@ const _slides = [
     subtitle:
         'Get a clear health score, nutrition facts and an ingredient '
         'breakdown — no label decoding needed.',
-    gradient: [Color(0xFF2E7D32), Color(0xFF388E3C)],
+    gradient: [AppColors.primary, AppColors.primaryLight],
   ),
   _OnboardingSlide(
     icon: Icons.verified_rounded,
@@ -46,7 +46,7 @@ const _slides = [
     subtitle:
         'Spot hidden sugars, salt and additives before you buy, and build a '
         'healthier pantry one scan at a time.',
-    gradient: [Color(0xFF388E3C), Color(0xFF4CAF50)],
+    gradient: [AppColors.primaryLight, AppColors.accent],
   ),
 ];
 
@@ -76,6 +76,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (succeeded) {
       context.go(AppRoutes.home);
     }
+  }
+
+  void _skip() {
+    ref.read(onboardingControllerProvider.notifier).skipOnboarding();
+    if (mounted) context.go(AppRoutes.home);
   }
   @override
   Widget build(BuildContext context) {
@@ -108,9 +113,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     child: TextButton(
-                      onPressed: state.busy == AuthBusyAction.none
-                          ? () => context.go(AppRoutes.home)
-                          : null,
+                      onPressed: state.busy == AuthBusyAction.none ? _skip : null,
                       child: const Text(
                         'Skip',
                         style: TextStyle(color: Colors.white70),
@@ -172,7 +175,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               style: Theme.of(context)
                                   .textTheme
                                   .bodyLarge
-                                  ?.copyWith(color: Colors.white70),
+                                  ?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w400,
+                                  ),
                             ),
                           ],
                         ),
@@ -220,7 +226,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       isSignUp: isSignUp,
                     ),
                   ),
-                  onSkip: () => context.go(AppRoutes.home),
+                  onSkip: _skip,
                 ),
               ],
             ),
@@ -380,7 +386,10 @@ class _BottomActions extends StatelessWidget {
             onPressed: working ? null : onSkip,
             child: const Text(
               'Skip for now',
-              style: TextStyle(color: Colors.white70),
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],

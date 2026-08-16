@@ -6,7 +6,11 @@ import '../../app/routes/app_router.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../providers/history_providers.dart';
+import '../providers/merged_scan_history_provider.dart';
+import '../providers/synced_history_providers.dart';
+import '../providers/user_choice_history_provider.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/habit_insights_card.dart';
 import '../widgets/scan_history_tile.dart';
 import '../widgets/section_header.dart';
 
@@ -16,35 +20,48 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final recentScans = ref.watch(scanHistoryControllerProvider);
+    final recentScans = ref.watch(authAwareScanHistoryProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Food Scout'),
+            const Text('Food Scout'),
             Text(
               'Scan • Learn • Choose better',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
             ),
           ],
         ),
       ),
       body: RefreshIndicator(
-        onRefresh: () async => ref.invalidate(scanHistoryControllerProvider),
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            _GreetingCard(),
-            const SectionSpacer(),
-            _QuickActions(),
-            const SectionSpacer(),
-            SectionHeader(
-              title: 'Recent scans',
-              actionLabel: 'View all',
-              onAction: () => context.go(AppRoutes.history),
-            ),
+        onRefresh: () async {
+          ref.invalidate(scanHistoryControllerProvider);
+          ref.invalidate(mergedScanHistoryProvider);
+        },
+        child: Consumer(
+          builder: (context, ref, _) {
+            final choices = ref.watch(userChoiceHistoryProvider);
+            return ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                _GreetingCard(),
+                const SectionSpacer(),
+                _QuickActions(),
+                if (choices.isNotEmpty) ...[
+                  const SectionSpacer(),
+                  HabitInsightsCard(choices: choices),
+                ],
+                const SectionSpacer(),
+                SectionHeader(
+                  title: 'Recent scans',
+                  actionLabel: 'View all',
+                  onAction: () => context.go(AppRoutes.history),
+                ),
             const SectionSpacer(),
             recentScans.when(
               loading: () => const Center(
@@ -80,7 +97,9 @@ class HomeScreen extends ConsumerWidget {
                 );
               },
             ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

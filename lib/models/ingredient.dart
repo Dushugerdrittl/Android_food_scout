@@ -1,5 +1,9 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../shared/enums/ingredient_source.dart';
+import '../shared/enums/ingredient_status.dart';
+import '../shared/enums/verification_status.dart';
+
 part 'ingredient.freezed.dart';
 part 'ingredient.g.dart';
 
@@ -40,6 +44,21 @@ abstract class Ingredient with _$Ingredient {
 
     /// Source references (URLs, standards, citations).
     List<String>? references,
+
+    /// Availability status of this ingredient in the product.
+    @Default(IngredientStatus.unknown) IngredientStatus status,
+
+    /// Source of this ingredient data.
+    @Default(IngredientSource.unknown) IngredientSource source,
+
+    /// Confidence level (0.0-1.0) for this ingredient's accuracy.
+    double? confidence,
+
+    /// When this ingredient data was last updated (UTC).
+    DateTime? lastUpdated,
+
+    /// Verification status of this ingredient data.
+    @Default(VerificationStatus.unknown) VerificationStatus verificationStatus,
   }) = _Ingredient;
 
   factory Ingredient.fromJson(Map<String, dynamic> json) =>

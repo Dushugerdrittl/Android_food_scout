@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'package:scout_analysis/core/errors/failure.dart';
 import 'package:scout_analysis/models/health_score.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/models/scan_history.dart';
@@ -34,7 +35,12 @@ final _product = Product(
     sodium: 1320,
     servingSize: '100 g',
   ),
-  ingredients: const ['Wheat flour', 'Palm oil', 'Salt', 'Spices'],
+  ingredients: [
+    Ingredient(id: 'wheat_flour', name: 'Wheat flour'),
+    Ingredient(id: 'palm_oil', name: 'Palm oil'),
+    Ingredient(id: 'salt', name: 'Salt'),
+    Ingredient(id: 'spices', name: 'Spices'),
+  ],
   country: 'IN',
 );
 
@@ -97,8 +103,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            productDetailProvider
-                .overrideWith((ref, barcode) async => _product),
+            productDetailProvider.overrideWith(
+              (ref, barcode) async => _product,
+            ),
           ],
           child: const MaterialApp(
             home: ProductDetailScreen(barcode: _validEan),
@@ -115,14 +122,14 @@ void main() {
       expect(find.byType(HealthScoreGauge), findsOneWidget);
     });
 
-    testWidgets('shows the not-found state for unknown barcodes',
-        (tester) async {
+    testWidgets('shows the not-found state for unknown barcodes', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             productDetailProvider.overrideWith(
-              (ref, barcode) async =>
-                  throw const NotFoundFailure('not found'),
+              (ref, barcode) async => throw const NotFoundFailure('not found'),
             ),
           ],
           child: const MaterialApp(
@@ -134,6 +141,30 @@ void main() {
 
       expect(find.text('Product not found'), findsOneWidget);
     });
+
+    testWidgets('shows the retry state for a non-not-found failure', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            productDetailProvider.overrideWith(
+              (ref, barcode) async => throw const NetworkFailure('offline'),
+            ),
+          ],
+          child: const MaterialApp(
+            home: ProductDetailScreen(barcode: _validEan),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Could not load this product'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), findsOneWidget);
+    });
   });
 
   group('HistoryScreen', () {
@@ -141,8 +172,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            scanHistoryControllerProvider
-                .overrideWith(() => _FakeHistoryController(const [])),
+            scanHistoryControllerProvider.overrideWith(
+              () => _FakeHistoryController(const []),
+            ),
           ],
           child: const MaterialApp(home: HistoryScreen()),
         ),
@@ -152,9 +184,11 @@ void main() {
       expect(find.text('No scans yet'), findsOneWidget);
     });
 
-    testWidgets('lists recorded scans with their health scores',
-        (tester) async {
+    testWidgets('lists recorded scans with their health scores', (
+      tester,
+    ) async {
       final scan = ScanHistory(
+        userId: '',
         barcode: _validEan,
         scanTime: DateTime(2026, 1, 1),
         productName: 'Sample Masala Noodles',
@@ -164,8 +198,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            scanHistoryControllerProvider
-                .overrideWith(() => _FakeHistoryController([scan])),
+            scanHistoryControllerProvider.overrideWith(
+              () => _FakeHistoryController([scan]),
+            ),
           ],
           child: const MaterialApp(home: HistoryScreen()),
         ),
@@ -179,9 +214,7 @@ void main() {
 
   group('ManualEntryScreen', () {
     testWidgets('rejects an invalid EAN-13 checksum', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(home: ManualEntryScreen()),
-      );
+      await tester.pumpWidget(const MaterialApp(home: ManualEntryScreen()));
 
       await tester.enterText(find.byType(TextFormField), '8901058202541');
       await tester.tap(find.text('Look up product'));

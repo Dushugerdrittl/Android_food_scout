@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/result.dart';
-import '../../models/health_score.dart';
 import '../../models/scan_history.dart';
 import '../../services/cache/offline_cache_providers.dart';
 
@@ -26,22 +25,7 @@ class ScanHistoryController extends AsyncNotifier<List<ScanHistory>> {
   }
 
   /// Records a scan offline-first and refreshes the list.
-  ///
-  /// [healthScore] is the assessment computed at scan time, stored alongside
-  /// the scan so history renders without re-looking-up the product.
-  Future<void> record({
-    required String barcode,
-    String? productName,
-    String? image,
-    HealthScore? healthScore,
-  }) async {
-    final scan = ScanHistory(
-      barcode: barcode,
-      scanTime: DateTime.now().toUtc(),
-      productName: productName,
-      image: image,
-      healthScore: healthScore,
-    );
+  Future<void> record(ScanHistory scan) async {
     await ref.read(scanStoreProvider).save(scan);
     ref.invalidateSelf();
   }

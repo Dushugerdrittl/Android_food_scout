@@ -6,6 +6,7 @@ import 'package:hive/hive.dart';
 import 'package:scout_analysis/core/errors/failure.dart';
 import 'package:scout_analysis/core/utils/result.dart';
 import 'package:scout_analysis/models/cached_product.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/models/scan_history.dart';
@@ -45,16 +46,17 @@ class InMemoryKeyValueStore implements KeyValueStore<Map<String, dynamic>> {
 }
 
 Product _product(String barcode) => Product(
-      barcode: barcode,
-      name: 'Test Product',
-      nutrition: const Nutrition(calories: 200, protein: 4),
-    );
+  barcode: barcode,
+  name: 'Test Product',
+  nutrition: const Nutrition(calories: 200, protein: 4),
+);
 
 ScanHistory _scan(DateTime at) => ScanHistory(
-      barcode: '8901058000818',
-      scanTime: at,
-      productName: 'Maggi 2 Minute Noodles Masala',
-    );
+  userId: '',
+  barcode: '8901058000818',
+  scanTime: at,
+  productName: 'Maggi 2 Minute Noodles Masala',
+);
 
 void main() {
   group('HiveLocalProductCacheRepository', () {
@@ -74,10 +76,8 @@ void main() {
       );
     });
 
-    CachedProduct entry(String barcode, {DateTime? cachedAt}) => CachedProduct(
-          product: _product(barcode),
-          cachedAt: cachedAt ?? now,
-        );
+    CachedProduct entry(String barcode, {DateTime? cachedAt}) =>
+        CachedProduct(product: _product(barcode), cachedAt: cachedAt ?? now);
 
     test('returns null for an unknown barcode', () async {
       final result = await repository.getCached('8901058000818');
@@ -130,9 +130,11 @@ void main() {
       );
       await bounded.cacheProduct(entry('8901058000818', cachedAt: now));
       await bounded.cacheProduct(
-          entry('8901058000819', cachedAt: now.add(const Duration(minutes: 1))));
+        entry('8901058000819', cachedAt: now.add(const Duration(minutes: 1))),
+      );
       await bounded.cacheProduct(
-          entry('8901058000820', cachedAt: now.add(const Duration(minutes: 2))));
+        entry('8901058000820', cachedAt: now.add(const Duration(minutes: 2))),
+      );
 
       expect(await store.length(), 2);
       expect(await store.get('8901058000818'), isNull); // oldest evicted
@@ -142,7 +144,69 @@ void main() {
     test('rejects an empty barcode on read', () async {
       final result = await repository.getCached('   ');
       expect(result, isA<Failure<CachedProduct?>>());
-      expect((result as Failure<CachedProduct?>).error, isA<ValidationFailure>());
+      expect(
+        (result as Failure<CachedProduct?>).error,
+        isA<ValidationFailure>(),
+      );
+    });
+
+    test('searchCached matches name, brand, category, and ingredients '
+        'case-insensitively', () async {
+      await repository.cacheProduct(entry('8901058000818')); // 'Test Product'
+      await repository.cacheProduct(
+        CachedProduct(
+          product: const Product(
+            barcode: '8901058000819',
+            name: 'Maggi 2 Minute Noodles Masala',
+            brand: 'Nestlé Maggi',
+            categories: ['Instant Noodles', 'Snacks'],
+            ingredients: [
+              Ingredient(id: 'noodles', name: 'Noodles'),
+              Ingredient(id: 'spices', name: 'Spices'),
+            ],
+          ),
+          cachedAt: now,
+        ),
+      );
+
+      Future<List<String>> barcodes(String query) async =>
+          ((await repository.searchCached(query)) as Success<List<Product>>)
+              .value
+              .map((p) => p.barcode)
+              .toList();
+
+      expect(await barcodes('maggi'), ['8901058000819']); // by name
+      expect(await barcodes('NESTLÉ'), ['8901058000819']); // by brand, case
+      expect(await barcodes('snacks'), ['8901058000819']); // by category
+      expect(await barcodes('spices'), ['8901058000819']); // by ingredient
+      expect(await barcodes('test'), ['8901058000818']); // by name
+      expect(await barcodes('zzz'), isEmpty);
+    });
+
+    test('searchCached lazily evicts stale entries and skips them', () async {
+      await repository.cacheProduct(
+        entry(
+          '8901058000818',
+          cachedAt: now.subtract(const Duration(days: 31)),
+        ),
+      );
+      await repository.cacheProduct(entry('8901058000819'));
+
+      final result = await repository.searchCached('test');
+
+      expect((result as Success<List<Product>>).value.map((p) => p.barcode), [
+        '8901058000819',
+      ]);
+      expect(await store.get('8901058000818'), isNull); // lazily evicted
+    });
+
+    test('searchCached returns an empty list for a blank query', () async {
+      await repository.cacheProduct(entry('8901058000818'));
+
+      final result = await repository.searchCached('   ');
+
+      expect((result as Success<List<Product>>).value, isEmpty);
+      expect(await store.length(), 1); // nothing evicted
     });
   });
 
@@ -175,24 +239,27 @@ void main() {
       expect((result as Success<List<ScanHistory>>).value, hasLength(3));
     });
 
-    test('pendingSync returns only unsynced scans; markSynced drains them',
-        () async {
-      final keyOne =
-          (await scanStore.save(_scan(DateTime.utc(2026, 8, 6, 10))) as Success<String>)
-              .value;
-      await scanStore.save(_scan(DateTime.utc(2026, 8, 6, 11)));
+    test(
+      'pendingSync returns only unsynced scans; markSynced drains them',
+      () async {
+        final keyOne =
+            (await scanStore.save(_scan(DateTime.utc(2026, 8, 6, 10)))
+                    as Success<String>)
+                .value;
+        await scanStore.save(_scan(DateTime.utc(2026, 8, 6, 11)));
 
-      final pending =
-          (await scanStore.pendingSync() as Success<List<ScanHistory>>).value;
-      expect(pending, hasLength(2));
+        final pending =
+            (await scanStore.pendingSync() as Success<List<ScanHistory>>).value;
+        expect(pending, hasLength(2));
 
-      await scanStore.markSynced(keyOne);
+        await scanStore.markSynced(keyOne);
 
-      final after =
-          (await scanStore.pendingSync() as Success<List<ScanHistory>>).value;
-      expect(after, hasLength(1));
-      expect(after.single.scanTime, DateTime.utc(2026, 8, 6, 11));
-    });
+        final after =
+            (await scanStore.pendingSync() as Success<List<ScanHistory>>).value;
+        expect(after, hasLength(1));
+        expect(after.single.scanTime, DateTime.utc(2026, 8, 6, 11));
+      },
+    );
 
     test('marks a missing key as a no-op success', () async {
       final result = await scanStore.markSynced('does-not-exist');
@@ -218,9 +285,11 @@ void main() {
 
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('food_scout_cache_test');
-      database = OfflineCacheDatabase(hiveInit: () async {
-        Hive.init(tempDir.path);
-      });
+      database = OfflineCacheDatabase(
+        hiveInit: () async {
+          Hive.init(tempDir.path);
+        },
+      );
       await database.initialize();
     });
 

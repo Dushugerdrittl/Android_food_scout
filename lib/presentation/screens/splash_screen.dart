@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routes/app_router.dart';
 import '../../core/constants/app_strings.dart';
+import '../../core/constants/hive_boxes.dart';
+import '../../services/cache/offline_cache_database.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../providers/splash_provider.dart';
@@ -51,12 +53,40 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     super.dispose();
   }
 
+  /// Routes the user based on whether onboarding has already been completed.
+  ///
+  /// On first launch (or when persistence is unavailable) the user sees the
+  /// onboarding carousel + authentication. On subsequent launches the
+  /// `onboarding_completed` flag (persisted in the Hive settings box) sends
+  /// them straight into the app shell on the tab they last viewed.
+  void _navigateAfterBootstrap() {
+    final db = OfflineCacheDatabase.instance;
+    final completed = db.isInitialized &&
+        db.settings.get(SettingsKeys.onboardingCompleted) == true;
+    if (!completed) {
+      context.go(AppRoutes.onboarding);
+      return;
+    }
+
+    // Reopen on the bottom-nav tab the user last viewed (defaults to Home).
+    final savedTab = db.settings.get(SettingsKeys.lastTabIndex);
+    final route = (savedTab is int && savedTab >= 0 && savedTab < 4)
+        ? switch (savedTab) {
+            1 => AppRoutes.scan,
+            2 => AppRoutes.history,
+            3 => AppRoutes.profile,
+            _ => AppRoutes.home,
+          }
+        : AppRoutes.home;
+    context.go(route);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Advance when bootstrap reaches a terminal phase (success or failure).
     ref.listen<SplashPhase>(splashControllerProvider, (previous, next) {
       if (next == SplashPhase.done || next == SplashPhase.failed) {
-        if (mounted) context.go(AppRoutes.onboarding);
+        if (mounted) _navigateAfterBootstrap();
       }
     });
 
@@ -68,7 +98,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
             end: Alignment.bottomRight,
             colors: [
               AppColors.primaryDark,
-              AppColors.seed,
+              AppColors.background,
               AppColors.primary,
             ],
           ),

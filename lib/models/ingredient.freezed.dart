@@ -45,6 +45,22 @@ mixin _$Ingredient {
   /// Source references (URLs, standards, citations).
   List<String>? get references => throw _privateConstructorUsedError;
 
+  /// Availability status of this ingredient in the product.
+  IngredientStatus get status => throw _privateConstructorUsedError;
+
+  /// Source of this ingredient data.
+  IngredientSource get source => throw _privateConstructorUsedError;
+
+  /// Confidence level (0.0-1.0) for this ingredient's accuracy.
+  double? get confidence => throw _privateConstructorUsedError;
+
+  /// When this ingredient data was last updated (UTC).
+  DateTime? get lastUpdated => throw _privateConstructorUsedError;
+
+  /// Verification status of this ingredient data.
+  VerificationStatus get verificationStatus =>
+      throw _privateConstructorUsedError;
+
   /// Serializes this Ingredient to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
 
@@ -71,6 +87,11 @@ abstract class $IngredientCopyWith<$Res> {
     String? riskLevel,
     bool isAllergen,
     List<String>? references,
+    IngredientStatus status,
+    IngredientSource source,
+    double? confidence,
+    DateTime? lastUpdated,
+    VerificationStatus verificationStatus,
   });
 }
 
@@ -97,6 +118,11 @@ class _$IngredientCopyWithImpl<$Res, $Val extends Ingredient>
     Object? riskLevel = freezed,
     Object? isAllergen = null,
     Object? references = freezed,
+    Object? status = null,
+    Object? source = null,
+    Object? confidence = freezed,
+    Object? lastUpdated = freezed,
+    Object? verificationStatus = null,
   }) {
     return _then(
       _value.copyWith(
@@ -132,6 +158,26 @@ class _$IngredientCopyWithImpl<$Res, $Val extends Ingredient>
                 ? _value.references
                 : references // ignore: cast_nullable_to_non_nullable
                       as List<String>?,
+            status: null == status
+                ? _value.status
+                : status // ignore: cast_nullable_to_non_nullable
+                      as IngredientStatus,
+            source: null == source
+                ? _value.source
+                : source // ignore: cast_nullable_to_non_nullable
+                      as IngredientSource,
+            confidence: freezed == confidence
+                ? _value.confidence
+                : confidence // ignore: cast_nullable_to_non_nullable
+                      as double?,
+            lastUpdated: freezed == lastUpdated
+                ? _value.lastUpdated
+                : lastUpdated // ignore: cast_nullable_to_non_nullable
+                      as DateTime?,
+            verificationStatus: null == verificationStatus
+                ? _value.verificationStatus
+                : verificationStatus // ignore: cast_nullable_to_non_nullable
+                      as VerificationStatus,
           )
           as $Val,
     );
@@ -156,6 +202,11 @@ abstract class _$$IngredientImplCopyWith<$Res>
     String? riskLevel,
     bool isAllergen,
     List<String>? references,
+    IngredientStatus status,
+    IngredientSource source,
+    double? confidence,
+    DateTime? lastUpdated,
+    VerificationStatus verificationStatus,
   });
 }
 
@@ -181,6 +232,11 @@ class __$$IngredientImplCopyWithImpl<$Res>
     Object? riskLevel = freezed,
     Object? isAllergen = null,
     Object? references = freezed,
+    Object? status = null,
+    Object? source = null,
+    Object? confidence = freezed,
+    Object? lastUpdated = freezed,
+    Object? verificationStatus = null,
   }) {
     return _then(
       _$IngredientImpl(
@@ -216,6 +272,26 @@ class __$$IngredientImplCopyWithImpl<$Res>
             ? _value._references
             : references // ignore: cast_nullable_to_non_nullable
                   as List<String>?,
+        status: null == status
+            ? _value.status
+            : status // ignore: cast_nullable_to_non_nullable
+                  as IngredientStatus,
+        source: null == source
+            ? _value.source
+            : source // ignore: cast_nullable_to_non_nullable
+                  as IngredientSource,
+        confidence: freezed == confidence
+            ? _value.confidence
+            : confidence // ignore: cast_nullable_to_non_nullable
+                  as double?,
+        lastUpdated: freezed == lastUpdated
+            ? _value.lastUpdated
+            : lastUpdated // ignore: cast_nullable_to_non_nullable
+                  as DateTime?,
+        verificationStatus: null == verificationStatus
+            ? _value.verificationStatus
+            : verificationStatus // ignore: cast_nullable_to_non_nullable
+                  as VerificationStatus,
       ),
     );
   }
@@ -234,6 +310,11 @@ class _$IngredientImpl implements _Ingredient {
     this.riskLevel,
     this.isAllergen = false,
     final List<String>? references,
+    this.status = IngredientStatus.unknown,
+    this.source = IngredientSource.unknown,
+    this.confidence,
+    this.lastUpdated,
+    this.verificationStatus = VerificationStatus.unknown,
   }) : _aliases = aliases,
        _healthEffects = healthEffects,
        _references = references;
@@ -301,9 +382,32 @@ class _$IngredientImpl implements _Ingredient {
     return EqualUnmodifiableListView(value);
   }
 
+  /// Availability status of this ingredient in the product.
+  @override
+  @JsonKey()
+  final IngredientStatus status;
+
+  /// Source of this ingredient data.
+  @override
+  @JsonKey()
+  final IngredientSource source;
+
+  /// Confidence level (0.0-1.0) for this ingredient's accuracy.
+  @override
+  final double? confidence;
+
+  /// When this ingredient data was last updated (UTC).
+  @override
+  final DateTime? lastUpdated;
+
+  /// Verification status of this ingredient data.
+  @override
+  @JsonKey()
+  final VerificationStatus verificationStatus;
+
   @override
   String toString() {
-    return 'Ingredient(id: $id, name: $name, aliases: $aliases, description: $description, healthEffects: $healthEffects, riskLevel: $riskLevel, isAllergen: $isAllergen, references: $references)';
+    return 'Ingredient(id: $id, name: $name, aliases: $aliases, description: $description, healthEffects: $healthEffects, riskLevel: $riskLevel, isAllergen: $isAllergen, references: $references, status: $status, source: $source, confidence: $confidence, lastUpdated: $lastUpdated, verificationStatus: $verificationStatus)';
   }
 
   @override
@@ -327,7 +431,15 @@ class _$IngredientImpl implements _Ingredient {
             const DeepCollectionEquality().equals(
               other._references,
               _references,
-            ));
+            ) &&
+            (identical(other.status, status) || other.status == status) &&
+            (identical(other.source, source) || other.source == source) &&
+            (identical(other.confidence, confidence) ||
+                other.confidence == confidence) &&
+            (identical(other.lastUpdated, lastUpdated) ||
+                other.lastUpdated == lastUpdated) &&
+            (identical(other.verificationStatus, verificationStatus) ||
+                other.verificationStatus == verificationStatus));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -342,6 +454,11 @@ class _$IngredientImpl implements _Ingredient {
     riskLevel,
     isAllergen,
     const DeepCollectionEquality().hash(_references),
+    status,
+    source,
+    confidence,
+    lastUpdated,
+    verificationStatus,
   );
 
   /// Create a copy of Ingredient
@@ -368,6 +485,11 @@ abstract class _Ingredient implements Ingredient {
     final String? riskLevel,
     final bool isAllergen,
     final List<String>? references,
+    final IngredientStatus status,
+    final IngredientSource source,
+    final double? confidence,
+    final DateTime? lastUpdated,
+    final VerificationStatus verificationStatus,
   }) = _$IngredientImpl;
 
   factory _Ingredient.fromJson(Map<String, dynamic> json) =
@@ -404,6 +526,26 @@ abstract class _Ingredient implements Ingredient {
   /// Source references (URLs, standards, citations).
   @override
   List<String>? get references;
+
+  /// Availability status of this ingredient in the product.
+  @override
+  IngredientStatus get status;
+
+  /// Source of this ingredient data.
+  @override
+  IngredientSource get source;
+
+  /// Confidence level (0.0-1.0) for this ingredient's accuracy.
+  @override
+  double? get confidence;
+
+  /// When this ingredient data was last updated (UTC).
+  @override
+  DateTime? get lastUpdated;
+
+  /// Verification status of this ingredient data.
+  @override
+  VerificationStatus get verificationStatus;
 
   /// Create a copy of Ingredient
   /// with the given fields replaced by the non-null parameter values.

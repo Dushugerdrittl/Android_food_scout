@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/entities/auth_user.dart';
 import '../../../models/product.dart';
 import '../../../domain/entities/scan_record.dart';
+import '../../../models/guest_device.dart';
 import 'converters/auth_user_converter.dart';
 import 'converters/product_converter.dart';
 import 'converters/scan_record_converter.dart';
+import 'converters/guest_device_converter.dart';
 import 'firestore_paths.dart';
 import 'firestore_service.dart';
 
@@ -31,6 +33,14 @@ final productsCollectionProvider = Provider<FirestoreCollection<Product>>(
   (ref) => ref.watch(firestoreServiceProvider).collection(
         FirestorePaths.products,
         const ProductConverter(),
+      ),
+);
+
+/// Typed `guest_devices` collection (guest device tracking).
+final guestDevicesCollectionProvider = Provider<FirestoreCollection<GuestDevice>>(
+  (ref) => ref.watch(firestoreServiceProvider).collection(
+        FirestorePaths.guestDevices,
+        const GuestDeviceConverter(),
       ),
 );
 

@@ -1,6 +1,10 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../services/cache/offline_cache_database.dart';
+import '../../services/firebase/firebase_auth_service.dart';
+import '../providers/sync_queue_provider.dart';
 
 /// Lifecycle phases for the splash screen's bootstrap.
 enum SplashPhase { booting, done, failed }
@@ -19,8 +23,20 @@ final splashBootstrapProvider = Provider<Future<void> Function()>((ref) {
 Future<void> _defaultSplashBootstrap() async {
   await Future.wait([
     OfflineCacheDatabase.instance.initialize(),
+    _ensureAnonymousSignIn(),
     Future<void>.delayed(_minBrandHold),
   ]);
+}
+
+Future<void> _ensureAnonymousSignIn() async {
+  try {
+    final auth = FirebaseAuth.instance;
+    if (auth.currentUser == null) {
+      await FirebaseAuthService().signInAnonymously();
+    }
+  } catch (e) {
+    debugPrint('Auto anonymous sign-in failed: $e');
+  }
 }
 
 /// Drives the splash bootstrap state machine.
@@ -38,6 +54,7 @@ class SplashController extends Notifier<SplashPhase> {
   Future<void> _bootstrap() async {
     try {
       await ref.read(splashBootstrapProvider)();
+      ref.read(syncQueueServiceProvider.notifier).syncNow();
       state = SplashPhase.done;
     } catch (_) {
       // Non-fatal: Hive/dotenv are enhancements. Proceed to the next screen.

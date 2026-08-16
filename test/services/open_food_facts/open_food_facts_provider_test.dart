@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scout_analysis/core/errors/failure.dart';
 import 'package:scout_analysis/core/network/api_exceptions.dart';
 import 'package:scout_analysis/core/utils/result.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/services/open_food_facts/open_food_facts_provider.dart';
+import 'package:scout_analysis/shared/enums/ingredient_source.dart';
 
 class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.handler);
@@ -30,7 +32,9 @@ ResponseBody _json(int status, Map<String, dynamic> data) =>
     ResponseBody.fromString(
       json.encode(data),
       status,
-      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
     );
 
 OpenFoodFactsProvider _provider(ResponseBody Function(RequestOptions) handler) {
@@ -80,7 +84,11 @@ void main() {
       expect(product.name, 'Maggi 2 Minute Noodles Masala');
       expect(product.brand, 'Nestlé Maggi');
       expect(product.imageUrl, 'https://example.com/front.png');
-      expect(product.ingredients, ['noodles', 'spices']);
+      expect(product.ingredients, isA<List<Ingredient>>());
+      expect(product.ingredients!.length, 2);
+      expect(product.ingredients!.first.name, 'noodles');
+      expect(product.ingredients!.first.source, IngredientSource.openFoodFacts);
+      expect(product.ingredients![1].name, 'spices');
       expect(product.categories, ['instant-noodles', 'snacks']);
       expect(product.country, 'india');
       // sodium g→mg
@@ -108,10 +116,7 @@ void main() {
           requestOptions: options,
           type: DioExceptionType.badResponse,
           message: 'not found',
-          response: Response(
-            requestOptions: options,
-            statusCode: 404,
-          ),
+          response: Response(requestOptions: options, statusCode: 404),
           error: const ApiException('not found', statusCode: 404),
         ),
       );
@@ -181,7 +186,45 @@ void main() {
 
       final result = await provider.lookupBarcode('1');
 
-      expect((result as Success).value.ingredients, ['wheat', 'salt', 'oil']);
+      final product = (result as Success).value;
+      expect(product.ingredients, isA<List<Ingredient>>());
+      expect(product.ingredients!.length, 3);
+      expect(product.ingredients![0].name, 'wheat');
+      expect(product.ingredients![0].source, IngredientSource.openFoodFacts);
+      expect(product.ingredients![1].name, 'salt');
+      expect(product.ingredients![2].name, 'oil');
+    });
+
+    test(
+      'passes noRetry on requests when configured as a chain link',
+      () async {
+        RequestOptions? captured;
+        final dio = Dio()
+          ..httpClientAdapter = _FakeAdapter((options) {
+            captured = options;
+            return _json(200, _offProduct);
+          });
+        final provider = OpenFoodFactsProvider(dio, noRetry: true);
+
+        final result = await provider.lookupBarcode('8901058202540');
+
+        expect(result, isA<Success>());
+        expect(captured?.extra['noRetry'], isTrue);
+      },
+    );
+
+    test('leaves retries enabled by default', () async {
+      RequestOptions? captured;
+      final dio = Dio()
+        ..httpClientAdapter = _FakeAdapter((options) {
+          captured = options;
+          return _json(200, _offProduct);
+        });
+      final provider = OpenFoodFactsProvider(dio);
+
+      await provider.lookupBarcode('8901058202540');
+
+      expect(captured?.extra['noRetry'], isNot(true));
     });
   });
 

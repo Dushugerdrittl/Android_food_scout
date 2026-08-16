@@ -1,6 +1,7 @@
 import '../../core/errors/failure.dart';
 import '../../core/utils/result.dart';
 import '../../models/cached_product.dart';
+import '../../models/product.dart';
 import '../firebase/firestore/converters/product_cache_converter.dart';
 import 'key_value_store.dart';
 import 'product_cache_policy.dart';
@@ -15,6 +16,12 @@ abstract interface class LocalProductCacheRepository {
   /// Returns the cached product for [barcode], or `null` when absent or stale
   /// (a stale entry is lazily evicted on read).
   Future<Result<CachedProduct?>> getCached(String barcode);
+
+  /// Searches cached (fresh) products by name, brand, category, or ingredient
+  /// keyword — a case-insensitive substring match, so a previously scanned
+  /// product stays discoverable offline. Stale entries are lazily evicted
+  /// during the scan. Returns an empty list for a blank query.
+  Future<Result<List<Product>>> searchCached(String query);
 
   /// Stores a successful lookup, evicting the oldest entries when the box is
   /// at capacity.
@@ -46,7 +53,8 @@ class HiveLocalProductCacheRepository implements LocalProductCacheRepository {
   /// Hard cap on cached lookups; oldest entries are evicted beyond this.
   final int maxEntries;
 
-  static const ProductCacheConverter _converter = ProductCacheConverter.instance;
+  static const ProductCacheConverter _converter =
+      ProductCacheConverter.instance;
 
   final KeyValueStore<Map<String, dynamic>> _store;
   final ProductCachePolicy _policy;
@@ -79,6 +87,38 @@ class HiveLocalProductCacheRepository implements LocalProductCacheRepository {
     } on Object catch (error) {
       return Failure(CacheFailure('Local cache write failed: $error'));
     }
+  }
+
+  @override
+  Future<Result<List<Product>>> searchCached(String query) async {
+    final term = query.trim().toLowerCase();
+    if (term.isEmpty) return const Success(<Product>[]);
+    try {
+      final results = <Product>[];
+      for (final raw in await _store.values()) {
+        final entry = _converter.fromMap(raw);
+        if (_policy.isStale(entry)) {
+          await _store.delete(_barcodeOf(raw)); // lazy eviction
+          continue;
+        }
+        if (_matches(entry.product, term)) results.add(entry.product);
+      }
+      return Success(results);
+    } on Object catch (error) {
+      return Failure(CacheFailure('Local cache search failed: $error'));
+    }
+  }
+
+  /// Case-insensitive substring match against name, brand, categories, and
+  /// ingredients.
+  bool _matches(Product product, String term) {
+    final haystacks = <String>[
+      product.name,
+      product.brand ?? '',
+      ...?product.categories,
+      ...?product.ingredients?.map((i) => i.name),
+    ];
+    return haystacks.any((text) => text.toLowerCase().contains(term));
   }
 
   @override
@@ -126,8 +166,11 @@ class HiveLocalProductCacheRepository implements LocalProductCacheRepository {
     if (current <= maxEntries) return;
 
     final all = await _store.values();
-    all.sort((a, b) => DateTime.parse(a['cachedAt'] as String)
-        .compareTo(DateTime.parse(b['cachedAt'] as String)));
+    all.sort(
+      (a, b) => DateTime.parse(
+        a['cachedAt'] as String,
+      ).compareTo(DateTime.parse(b['cachedAt'] as String)),
+    );
     final overflow = all.length - maxEntries;
     for (final raw in all.take(overflow)) {
       await _store.delete(_barcodeOf(raw));

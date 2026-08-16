@@ -157,7 +157,10 @@ class _EmailAuthSheetState extends State<_EmailAuthSheet> {
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                style: textTheme.bodyMedium?.copyWith(
+                  color: scheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
             const SizedBox(height: AppSpacing.lg),

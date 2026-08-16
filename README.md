@@ -49,13 +49,12 @@ is documented in [`SCOUT_ANALYSIS_ARCHITECTURE.md`](SCOUT_ANALYSIS_ARCHITECTURE.
 lib/
 ├── app/                  # App root + GoRouter config
 ├── core/                 # Cross-cutting: config, constants, errors, network (Dio), utils
-├── data/                 # Repositories backed by Firestore
-├── domain/               # Entities, repository interfaces, use cases
-├── features/             # Feature scaffolds (history, home, product_detail, scanner, settings)
+├── data/                 # Firestore repository contracts + implementations
+├── domain/               # Entities + repository interfaces (auth, OCR, product data)
 ├── models/               # Freezed models (Product, Nutrition, Ingredient, HealthScore, ScanHistory)
 ├── presentation/         # Screens, providers, widgets, health-score calculator
-├── services/             # Firebase, barcode scanning, cache, OCR, Open Food Facts, product lookup
-├── shared/               # Shared enums & helpers
+├── services/             # Firebase, barcode scanning, cache, OCR, product lookup + provider wrappers
+├── shared/               # Shared enums
 ├── theme/                # Material 3 light/dark themes, brand tokens
 └── firebase_options.dart # Generated Firebase config
 ```

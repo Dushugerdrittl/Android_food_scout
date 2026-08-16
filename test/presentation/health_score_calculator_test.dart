@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/presentation/utils/health_score_calculator.dart';
 
@@ -72,13 +73,20 @@ void main() {
     test('uses ingredient list length as a proxy without nutrition data', () {
       final shortList = calculator.calculate(
         nutrition: null,
-        ingredients: ['Tomato', 'Onion', 'Salt'],
+        ingredients: [
+          Ingredient(id: 'tomato', name: 'Tomato'),
+          Ingredient(id: 'onion', name: 'Onion'),
+          Ingredient(id: 'salt', name: 'Salt'),
+        ],
       );
       expect(shortList.overallScore, 68);
 
       final longList = calculator.calculate(
         nutrition: null,
-        ingredients: List.generate(10, (i) => 'Ingredient $i'),
+        ingredients: List.generate(
+          10,
+          (i) => Ingredient(id: 'i$i', name: 'Ingredient $i'),
+        ),
       );
       expect(longList.overallScore, 42);
       expect(

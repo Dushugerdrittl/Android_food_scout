@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/cached_product.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
@@ -9,7 +10,10 @@ const _product = Product(
   name: 'Maggi 2 Minute Noodles Masala',
   brand: 'Nestlé Maggi',
   nutrition: Nutrition(calories: 375, protein: 8.5),
-  ingredients: ['noodles', 'spices'],
+  ingredients: [
+    Ingredient(id: 'noodles', name: 'noodles'),
+    Ingredient(id: 'spices', name: 'spices'),
+  ],
 );
 
 void main() {

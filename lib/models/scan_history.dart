@@ -1,6 +1,8 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'health_score.dart';
+import '../domain/entities/scan_record.dart';
+import '../shared/enums/search_status.dart';
 
 part 'scan_history.freezed.dart';
 part 'scan_history.g.dart';
@@ -20,6 +22,9 @@ abstract class ScanHistory with _$ScanHistory {
   // ignore: invalid_annotation_target
   @JsonSerializable(explicitToJson: true)
   const factory ScanHistory({
+    /// Owning user's UID. Empty for guest users.
+    required String userId,
+
     /// EAN-13 (or GTIN) barcode of the scanned product.
     required String barcode,
 
@@ -34,8 +39,29 @@ abstract class ScanHistory with _$ScanHistory {
 
     /// Health assessment computed at scan time.
     HealthScore? healthScore,
+
+    /// Outcome of the search (found / not found / error) — used to color-code
+    /// history entries. Defaults to [SearchStatus.found] so existing records
+    /// without this field render green.
+    @Default(SearchStatus.found) SearchStatus searchStatus,
   }) = _ScanHistory;
 
   factory ScanHistory.fromJson(Map<String, dynamic> json) =>
       _$ScanHistoryFromJson(json);
+}
+
+extension ScanHistoryCloudExtensions on ScanHistory {
+  ScanRecord toScanRecord() {
+    return ScanRecord(
+      barcode: barcode,
+      scannedAt: scanTime,
+      method: ScanMethod.camera,
+      product: null,
+      userId: userId,
+      productName: productName,
+      image: image,
+      healthScore: healthScore,
+      searchStatus: searchStatus,
+    );
+  }
 }
