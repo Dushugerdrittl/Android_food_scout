@@ -32,7 +32,11 @@ class ScanHistoryTile extends StatelessWidget {
     return null; // UserChoice doesn't store image
   }
 
-  DateTime get _scanTime => scan.scannedAt ?? scan.scanTime;
+  DateTime get _scanTime {
+    if (scan is ScanHistory) return scan.scanTime;
+    if (scan is UserChoice) return scan.scannedAt;
+    return DateTime.now();
+  }
 
   int? get _score {
     if (scan is ScanHistory) return scan.healthScore?.overallScore?.toInt();

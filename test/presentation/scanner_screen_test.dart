@@ -1,22 +1,28 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:scout_analysis/core/errors/failure.dart';
+import 'package:scout_analysis/core/utils/result.dart';
 import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/models/scan_history.dart';
 import 'package:scout_analysis/presentation/providers/history_providers.dart';
 import 'package:scout_analysis/presentation/providers/product_lookup_providers.dart';
+import 'package:scout_analysis/presentation/providers/scan_history_sync_service_provider.dart';
 import 'package:scout_analysis/presentation/screens/product_detail_screen.dart';
 import 'package:scout_analysis/presentation/screens/scanner_screen.dart';
+import 'package:scout_analysis/services/auth/auth_service.dart';
 import 'package:scout_analysis/services/barcode_scanning/barcode_scan.dart';
 import 'package:scout_analysis/services/barcode_scanning/barcode_scanner_providers.dart';
 import 'package:scout_analysis/services/barcode_scanning/scanner_platform.dart';
+import 'package:scout_analysis/services/firebase/firestore/scan_history_sync_service.dart';
 
 const _ean = BarcodeScan(
   value: '8901058202540',
@@ -52,8 +58,6 @@ final _product = Product(
   country: 'IN',
 );
 
-/// Camera platform fake: never touches a real camera, and lets tests emit
-/// barcode frames on demand.
 class _FakeScannerPlatform implements ScannerPlatform {
   final _barcodesController = StreamController<BarcodeScan>.broadcast();
   final _permissionStatusController =
@@ -95,8 +99,6 @@ class _FakeScannerPlatform implements ScannerPlatform {
 
   @override
   Future<void> dispose() async {
-    // Both the platform provider and the service dispose the platform — keep
-    // this idempotent so the test teardown never double-closes a controller.
     if (!_permissionStatusController.isClosed) {
       await _permissionStatusController.close();
     }
@@ -111,8 +113,22 @@ class _FakeScannerPlatform implements ScannerPlatform {
       _permissionStatusController.add(status);
 }
 
-/// History controller fake: captures the records made by the scanner without
-/// touching Hive, and can be told to fail a write.
+class _MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
+class _MockAuthService extends Mock implements AuthService {}
+
+class _FakeScanHistorySyncService extends ScanHistorySyncService {
+  _FakeScanHistorySyncService()
+      : super(
+          firestore: _MockFirebaseFirestore(),
+          authService: _MockAuthService(),
+        );
+
+  @override
+  Future<Result<void>> recordScan(ScanHistory scan) async {
+    return Success(null);
+  }
+}
+
 class _RecordingHistoryController extends ScanHistoryController {
   final recorded = <ScanHistory>[];
   Object? recordError;
@@ -127,7 +143,6 @@ class _RecordingHistoryController extends ScanHistoryController {
   }
 }
 
-/// Minimal router: the scanner tab plus the product-detail route it pushes.
 GoRouter _buildRouter() => GoRouter(
   initialLocation: '/scan',
   routes: [
@@ -144,16 +159,13 @@ GoRouter _buildRouter() => GoRouter(
   ],
 );
 
-/// Emits [scan] and pumps through the GoRouter push so the detail route is
-/// fully built. A pending lookup keeps the detail screen's spinner animating,
-/// which rules out [WidgetTester.pumpAndSettle], so advance explicit frames.
 Future<void> _emitAndPush(
   WidgetTester tester,
   _FakeScannerPlatform platform,
   BarcodeScan scan,
 ) async {
   platform.emitBarcode(scan);
-  await tester.pump(); // Deliver the scan → _onBarcode runs.
+  await tester.pump();
   await tester.pump(const Duration(milliseconds: 100));
   await tester.pump(const Duration(milliseconds: 400));
 }
@@ -174,21 +186,23 @@ void main() {
                 (lookups[barcode] ??= Completer<Product>()).future,
           ),
           scanHistoryControllerProvider.overrideWith(() => history),
+          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
         ],
         child: MaterialApp.router(routerConfig: _buildRouter()),
       ),
     );
-    await tester.pump(); // Post-frame: subscribe to scans and start the camera.
+    await tester.pump();
 
     await _emitAndPush(tester, platform, _ean);
 
-    // The detail route is pushed while the lookup is still pending.
     expect(find.byType(ProductDetailScreen), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(history.recorded, isEmpty);
 
     lookups[_ean.value]!.complete(_product);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Sample Masala Noodles'), findsOneWidget);
     expect(history.recorded, hasLength(1));
@@ -211,6 +225,7 @@ void main() {
             (ref, barcode) async => throw const NotFoundFailure('unknown'),
           ),
           scanHistoryControllerProvider.overrideWith(() => history),
+          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
         ],
         child: MaterialApp.router(routerConfig: _buildRouter()),
       ),
@@ -226,8 +241,6 @@ void main() {
     expect(history.recorded.single.productName, isNull);
     expect(history.recorded.single.healthScore, isNull);
 
-    // A second scan (different barcode) is still processed — the guard was
-    // released even though the first lookup failed.
     platform.emitBarcode(_otherEan);
     await tester.pumpAndSettle();
 
@@ -247,6 +260,7 @@ void main() {
           scannerPlatformProvider.overrideWithValue(platform),
           productDetailProvider.overrideWith((ref, barcode) async => _product),
           scanHistoryControllerProvider.overrideWith(() => history),
+          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
         ],
         child: MaterialApp.router(routerConfig: _buildRouter()),
       ),
@@ -256,13 +270,10 @@ void main() {
     platform.emitBarcode(_ean);
     await tester.pumpAndSettle();
 
-    // The failed write was swallowed (no unhandled exception) and the product
-    // is still shown on the detail screen.
     expect(tester.takeException(), isNull);
     expect(history.recorded, isEmpty);
     expect(find.text('Sample Masala Noodles'), findsOneWidget);
 
-    // The guard was released — the next scan is recorded normally.
     history.recordError = null;
     platform.emitBarcode(_otherEan);
     await tester.pumpAndSettle();
@@ -290,6 +301,7 @@ void main() {
                 (lookups[barcode] ??= Completer<Product>()).future,
           ),
           scanHistoryControllerProvider.overrideWith(() => history),
+          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -298,16 +310,15 @@ void main() {
 
     await _emitAndPush(tester, platform, _ean);
 
-    // The lookup is still pending; unmount the scanner (and detail) mid-lookup.
     expect(find.byType(ProductDetailScreen), findsOneWidget);
     router.go('/host');
     await tester.pumpAndSettle();
     expect(find.byType(ScannerScreen), findsNothing);
 
-    // Completing the lookup afterwards must not crash — the scan is recorded
-    // with the profile, and the guard on the (disposed) state was released.
     lookups[_ean.value]!.complete(_product);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(tester.takeException(), isNull);
     expect(history.recorded, hasLength(1));
@@ -349,7 +360,6 @@ void main() {
       expect(find.text('Camera access needed'), findsOneWidget);
       expect(find.text('Open settings'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
-      // No live preview/toolbar while the camera is unavailable.
       expect(find.text('Point the frame at a product barcode'), findsNothing);
     });
 
@@ -368,7 +378,6 @@ void main() {
       expect(find.text('Camera access needed'), findsOneWidget);
       final startsBefore = platform.startCalls;
 
-      // The user grants access in device settings and returns to the app.
       platform.permissionStatus = ScannerPermissionStatus.authorized;
       platform.emitPermission(ScannerPermissionStatus.authorized);
       await tester.pumpAndSettle();

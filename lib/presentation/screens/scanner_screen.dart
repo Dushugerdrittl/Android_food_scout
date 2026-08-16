@@ -16,7 +16,6 @@ import '../../services/barcode_scanning/barcode_scanner_service.dart';
 import '../../services/barcode_scanning/scanner_platform.dart';
 import '../../shared/enums/search_status.dart';
 import '../../theme/app_spacing.dart';
-import '../providers/auth_providers.dart';
 import '../providers/history_providers.dart';
 import '../providers/product_lookup_providers.dart';
 import '../providers/recent_scans_provider.dart';
@@ -107,27 +106,14 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     _processing = true;
 
     try {
-      // The scan subscription is cancelled on dispose, so this is only a
-      // defensive guard (an unmount mid-lookup is fine — see the finally).
       if (!mounted) return;
 
-      // Capture dependencies up-front (while mounted): the detail screen's
-      // lookup future is awaited below, so history is recorded with the same
-      // result the user sees — one provider-chain traversal per scan, not two.
+      final historyController = ref.read(scanHistoryControllerProvider.notifier);
+      final syncService = ref.read(scanHistorySyncServiceProvider);
       final lookupFuture = ref.read(productDetailProvider(scan.value).future);
-
-      // Record scan for Part 2 comparison feature.
       ref.read(recentScansProvider.notifier).recordScan(scan.value);
-
-      // Navigate optimistically — the detail screen owns the offline-first
-      // lookup (device cache → Firestore → provider chain) and renders its
-      // own loading state, so a slow or missing source never blocks the
-      // scanner.
       context.push(AppRoutes.productOf(scan.value));
 
-      // Record the scan in the background with its full profile. A lookup
-      // failure is not fatal — the bare barcode is still recorded so the scan
-      // is never lost.
       String? name;
       SearchStatus searchStatus = SearchStatus.error;
       int scoreValue = 50;
@@ -145,32 +131,26 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
         searchStatus = SearchStatusX.fromFailure(e);
       }
 
-      // Record scan locally and sync to the cloud if authenticated.
       final scanToRecord = ScanHistory(
-        userId: ref.read(currentUserProvider)?.uid ?? '', // Will be empty for guests
         barcode: scan.value,
         productName: name,
         searchStatus: searchStatus,
         scanTime: DateTime.now().toUtc(),
         healthScore: name != null ? HealthScore(overallScore: scoreValue) : null,
+        userId: '',
       );
 
-      // 1. Record to local Hive cache (for all users)
-      await ref.read(scanHistoryControllerProvider.notifier).record(scanToRecord);
-
-      // 2. Record to Firestore (for all users with a UID)
-      await ref.read(scanHistorySyncServiceProvider).recordScan(scanToRecord).then((_) {
-        // Invalidate both cloud providers to force a refresh on history/home screens.
-        ref.invalidate(authAwareUserChoiceProvider);
-        ref.invalidate(authAwareScanHistoryProvider);
-      });
+      await historyController.record(scanToRecord);
+      if (mounted) {
+        await syncService.recordScan(scanToRecord).then((_) {
+          ref.invalidate(authAwareUserChoiceProvider);
+          ref.invalidate(authAwareScanHistoryProvider);
+        });
+      }
     } catch (_) {
       // Best-effort: neither an unexpected lookup error nor a failing history
-      // write should crash the scan loop — the product is already visible on
-      // the detail screen (or its error state).
+      // write should crash the scan loop.
     } finally {
-      // Always release the guard — also when this widget is unmounted
-      // mid-lookup or recording throws — so the scanner is never wedged.
       _processing = false;
     }
   }
