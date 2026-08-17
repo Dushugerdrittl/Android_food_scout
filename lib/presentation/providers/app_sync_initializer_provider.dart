@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/auth/auth_service.dart';
+import '../../services/cache/offline_cache_database.dart';
 import 'history_providers.dart';
 import 'scan_history_sync_service_provider.dart';
 
@@ -15,6 +16,10 @@ final appSyncInitializerProvider = FutureProvider<void>((ref) async {
   final uid = authService.currentUID;
 
   if (uid == null || uid.isEmpty) {
+    return;
+  }
+
+  if (!OfflineCacheDatabase.instance.isInitialized) {
     return;
   }
 

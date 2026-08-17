@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/cache/offline_cache_database.dart';
 import '../../services/firebase/firebase_auth_service.dart';
 import '../providers/sync_queue_provider.dart';
+import 'app_sync_initializer_provider.dart';
 
 /// Lifecycle phases for the splash screen's bootstrap.
 enum SplashPhase { booting, done, failed }
@@ -55,6 +56,7 @@ class SplashController extends Notifier<SplashPhase> {
     try {
       await ref.read(splashBootstrapProvider)();
       ref.read(syncQueueServiceProvider.notifier).syncNow();
+      ref.invalidate(appSyncInitializerProvider);
       state = SplashPhase.done;
     } catch (_) {
       // Non-fatal: Hive/dotenv are enhancements. Proceed to the next screen.
