@@ -8,7 +8,7 @@ part of 'scan_history.dart';
 
 _$ScanHistoryImpl _$$ScanHistoryImplFromJson(Map<String, dynamic> json) =>
     _$ScanHistoryImpl(
-      userId: json['userId'] as String,
+      userId: json['userId'] as String? ?? '',
       barcode: json['barcode'] as String,
       scanTime: DateTime.parse(json['scanTime'] as String),
       productName: json['productName'] as String?,

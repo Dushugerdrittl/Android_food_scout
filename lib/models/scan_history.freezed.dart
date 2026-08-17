@@ -62,8 +62,8 @@ abstract class $ScanHistoryCopyWith<$Res> {
   ) = _$ScanHistoryCopyWithImpl<$Res, ScanHistory>;
   @useResult
   $Res call({
-    String barcode,
     String userId,
+    String barcode,
     DateTime scanTime,
     String? productName,
     String? image,
@@ -89,8 +89,8 @@ class _$ScanHistoryCopyWithImpl<$Res, $Val extends ScanHistory>
   @pragma('vm:prefer-inline')
   @override
   $Res call({
-    Object? barcode = null,
     Object? userId = null,
+    Object? barcode = null,
     Object? scanTime = null,
     Object? productName = freezed,
     Object? image = freezed,
@@ -99,13 +99,13 @@ class _$ScanHistoryCopyWithImpl<$Res, $Val extends ScanHistory>
   }) {
     return _then(
       _value.copyWith(
-            barcode: null == barcode
-                ? _value.barcode
-                : barcode // ignore: cast_nullable_to_non_nullable
-                      as String,
             userId: null == userId
                 ? _value.userId
                 : userId // ignore: cast_nullable_to_non_nullable
+                      as String,
+            barcode: null == barcode
+                ? _value.barcode
+                : barcode // ignore: cast_nullable_to_non_nullable
                       as String,
             scanTime: null == scanTime
                 ? _value.scanTime
@@ -157,8 +157,8 @@ abstract class _$$ScanHistoryImplCopyWith<$Res>
   @override
   @useResult
   $Res call({
-    String barcode,
     String userId,
+    String barcode,
     DateTime scanTime,
     String? productName,
     String? image,
@@ -184,8 +184,8 @@ class __$$ScanHistoryImplCopyWithImpl<$Res>
   @pragma('vm:prefer-inline')
   @override
   $Res call({
-    Object? barcode = null,
     Object? userId = null,
+    Object? barcode = null,
     Object? scanTime = null,
     Object? productName = freezed,
     Object? image = freezed,
@@ -194,13 +194,13 @@ class __$$ScanHistoryImplCopyWithImpl<$Res>
   }) {
     return _then(
       _$ScanHistoryImpl(
-        barcode: null == barcode
-            ? _value.barcode
-            : barcode // ignore: cast_nullable_to_non_nullable
-                  as String,
         userId: null == userId
             ? _value.userId
             : userId // ignore: cast_nullable_to_non_nullable
+                  as String,
+        barcode: null == barcode
+            ? _value.barcode
+            : barcode // ignore: cast_nullable_to_non_nullable
                   as String,
         scanTime: null == scanTime
             ? _value.scanTime
@@ -232,7 +232,7 @@ class __$$ScanHistoryImplCopyWithImpl<$Res>
 @JsonSerializable(explicitToJson: true)
 class _$ScanHistoryImpl implements _ScanHistory {
   const _$ScanHistoryImpl({
-    required this.userId,
+    this.userId = '',
     required this.barcode,
     required this.scanTime,
     this.productName,
@@ -246,6 +246,7 @@ class _$ScanHistoryImpl implements _ScanHistory {
 
   /// Owning user's UID. Empty for guest users.
   @override
+  @JsonKey()
   final String userId;
 
   /// EAN-13 (or GTIN) barcode of the scanned product.
@@ -327,7 +328,7 @@ class _$ScanHistoryImpl implements _ScanHistory {
 
 abstract class _ScanHistory implements ScanHistory {
   const factory _ScanHistory({
-    required final String userId,
+    final String userId,
     required final String barcode,
     required final DateTime scanTime,
     final String? productName,

@@ -23,7 +23,7 @@ abstract class ScanHistory with _$ScanHistory {
   @JsonSerializable(explicitToJson: true)
   const factory ScanHistory({
     /// Owning user's UID. Empty for guest users.
-    required String userId,
+    @Default('') String userId,
 
     /// EAN-13 (or GTIN) barcode of the scanned product.
     required String barcode,
