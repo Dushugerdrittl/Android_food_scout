@@ -26,6 +26,9 @@ abstract final class FirestorePaths {
   /// Per-user scan history subcollection.
   static const String scans = 'scans';
 
+  /// Per-user app settings subcollection.
+  static const String settings = 'settings';
+
   /// Top-level guest device tracking collection.
   static const String guestDevices = 'guest_devices';
 
@@ -35,9 +38,13 @@ abstract final class FirestorePaths {
   /// Full document path for a user profile: `users/{uid}`.
   static String userDocument(String uid) => '$users/$uid';
 
+  /// Full path for the user's favorites, streak, and dietary preferences.
+  static String userSettingsDocument(String uid) => '$users/$uid/$settings/app';
+
   /// Full document path for a product: `products/{barcode}`.
   static String productDocument(String barcode) => '$products/$barcode';
 
   /// Full document path for a guest device: `guest_devices/{deviceId}`.
-  static String guestDeviceDocument(String deviceId) => '$guestDevices/$deviceId';
+  static String guestDeviceDocument(String deviceId) =>
+      '$guestDevices/$deviceId';
 }

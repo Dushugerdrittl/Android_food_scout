@@ -7,6 +7,7 @@ import 'package:scout_analysis/domain/repositories/product_data_provider.dart';
 import 'package:scout_analysis/models/cached_product.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/services/cache/local_product_cache_repository.dart';
+import 'package:scout_analysis/services/product_lookup/product_lookup_outcome.dart';
 import 'package:scout_analysis/services/product_lookup/product_lookup_service.dart';
 
 class FakeProductRepository implements ProductRepository {
@@ -39,12 +40,14 @@ class FakeProductDataProvider implements ProductDataProvider {
   final Map<String, Product> byBarcode = {};
   final List<Product> searchResults = [];
   Result<List<Product>>? searchError;
+  Result<Product>? lookupError;
   int lookupCalls = 0;
   int searchCalls = 0;
 
   @override
   Future<Result<Product>> lookupBarcode(String barcode) async {
     lookupCalls++;
+    if (lookupError != null) return lookupError!;
     final product = byBarcode[barcode];
     return product == null
         ? const Failure(NotFoundFailure('Unknown barcode'))
@@ -279,6 +282,66 @@ void main() {
       final result = await service.searchProducts('maggi');
 
       expect((result as Success<List<Product>>).value, [remote]);
+    });
+  });
+
+  group('ProductLookupService.lookupDetailed (SWR / unknown-product)', () {
+    test('resolves a provider hit to ProductFound', () async {
+      off.byBarcode[_barcode] = _remoteProduct;
+
+      final result = await service.lookupDetailed(_barcode);
+
+      expect(result, isA<Success<ProductLookupOutcome>>());
+      final outcome = (result as Success<ProductLookupOutcome>).value;
+      expect(outcome, isA<ProductFound>());
+      final found = outcome as ProductFound;
+      expect(found.product.barcode, _barcode);
+      expect(found.fromCache, isFalse);
+    });
+
+    test('resolves an unknown barcode to ProductNotFound, not a Failure', () async {
+      final result = await service.lookupDetailed(_barcode);
+
+      expect(result, isA<Success<ProductLookupOutcome>>());
+      final outcome = (result as Success<ProductLookupOutcome>).value;
+      expect(outcome, isA<ProductNotFound>());
+      expect((outcome as ProductNotFound).barcode, _barcode);
+    });
+
+    test('resolves a provider network error to ProductLookupError', () async {
+      off.lookupError = const Failure(NetworkFailure('offline'));
+
+      final result = await service.lookupDetailed(_barcode);
+
+      expect(result, isA<Success<ProductLookupOutcome>>());
+      final outcome = (result as Success<ProductLookupOutcome>).value;
+      expect(outcome, isA<ProductLookupError>());
+    });
+
+    test('serves a device-cache hit immediately with fromCache=true', () async {
+      const cached = Product(barcode: _barcode, name: 'Cached Masala');
+      local.entries[_barcode] = CachedProduct(
+        product: cached,
+        cachedAt: DateTime.utc(2026, 8, 6),
+      );
+
+      final result = await service.lookupDetailed(_barcode);
+
+      expect(result, isA<Success<ProductLookupOutcome>>());
+      final outcome = (result as Success<ProductLookupOutcome>).value;
+      expect(outcome, isA<ProductFound>());
+      final found = outcome as ProductFound;
+      expect(found.fromCache, isTrue);
+      expect(found.product, cached);
+    });
+
+    test('rejects an empty barcode with ValidationFailure', () async {
+      final result = await service.lookupDetailed('   ');
+      expect(result, isA<Failure<ProductLookupOutcome>>());
+      expect(
+        (result as Failure<ProductLookupOutcome>).error,
+        isA<ValidationFailure>(),
+      );
     });
   });
 }

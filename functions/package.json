@@ -1,0 +1,21 @@
+{
+  "name": "food-scout-functions",
+  "private": true,
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test lib/guest_scan_migration.test.js lib/guest_scan_migration.integration.test.js",
+    "test:emulator": "npm run build && firebase emulators:exec --project demo-food-scout --only auth,firestore,functions \"node --test lib/guest_scan_migration.integration.test.js\""
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

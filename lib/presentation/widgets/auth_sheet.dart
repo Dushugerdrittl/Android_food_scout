@@ -3,11 +3,8 @@ import 'package:flutter/material.dart';
 import '../../theme/app_spacing.dart';
 
 /// Result contract for the email auth sheet.
-typedef EmailSubmit = Future<void> Function(
-  String email,
-  String password, {
-  bool isSignUp,
-});
+typedef EmailSubmit =
+    Future<void> Function(String email, String password, {bool isSignUp});
 
 /// Presents the email/password sign-in or sign-up bottom sheet.
 ///
@@ -16,6 +13,7 @@ typedef EmailSubmit = Future<void> Function(
 Future<void> showEmailAuthSheet(
   BuildContext context, {
   required EmailSubmit onSubmit,
+  bool initialIsSignUp = false,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -24,14 +22,19 @@ Future<void> showEmailAuthSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (context) => _EmailAuthSheet(onSubmit: onSubmit),
+    builder: (context) =>
+        _EmailAuthSheet(onSubmit: onSubmit, initialIsSignUp: initialIsSignUp),
   );
 }
 
 class _EmailAuthSheet extends StatefulWidget {
-  const _EmailAuthSheet({required this.onSubmit});
+  const _EmailAuthSheet({
+    required this.onSubmit,
+    required this.initialIsSignUp,
+  });
 
   final EmailSubmit onSubmit;
+  final bool initialIsSignUp;
 
   @override
   State<_EmailAuthSheet> createState() => _EmailAuthSheetState();
@@ -42,8 +45,9 @@ class _EmailAuthSheetState extends State<_EmailAuthSheet> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  bool _isSignUp = false;
+  late bool _isSignUp = widget.initialIsSignUp;
   bool _busy = false;
+  bool _obscurePassword = true;
   String? _error;
 
   @override
@@ -103,88 +107,120 @@ class _EmailAuthSheetState extends State<_EmailAuthSheet> {
         top: AppSpacing.lg,
         bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.lg,
       ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: scheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(2),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: scheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              _isSignUp ? 'Create account' : 'Sign in with email',
-              textAlign: TextAlign.center,
-              style: textTheme.titleLarge,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            TextFormField(
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(
-                labelText: 'Email',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
-                border: OutlineInputBorder(),
-              ),
-              validator: _validateEmail,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextFormField(
-              controller: _passwordController,
-              obscureText: true,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.password],
-              onFieldSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
-                labelText: 'Password',
-                prefixIcon: Icon(Icons.lock_outline_rounded),
-                border: OutlineInputBorder(),
-              ),
-              validator: _validatePassword,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.lg),
               Text(
-                _error!,
+                _isSignUp ? 'Create your account' : 'Welcome back',
+                textAlign: TextAlign.center,
+                style: textTheme.titleLarge,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                _isSignUp
+                    ? 'Create a Food Scout account to sync your scans.'
+                    : 'Sign in to sync your account. Guest scans stay separate.',
                 textAlign: TextAlign.center,
                 style: textTheme.bodyMedium?.copyWith(
-                  color: scheme.error,
-                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              TextFormField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.email],
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                  border: OutlineInputBorder(),
+                ),
+                validator: _validateEmail,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _passwordController,
+                obscureText: _obscurePassword,
+                textInputAction: TextInputAction.done,
+                autofillHints: _isSignUp
+                    ? const [AutofillHints.newPassword]
+                    : const [AutofillHints.password],
+                onFieldSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  prefixIcon: Icon(Icons.lock_outline_rounded),
+                  suffixIcon: IconButton(
+                    tooltip: _obscurePassword
+                        ? 'Show password'
+                        : 'Hide password',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                  border: const OutlineInputBorder(),
+                ),
+                validator: _validatePassword,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: scheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(_isSignUp ? 'Create account' : 'Sign in'),
+              ),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _isSignUp = !_isSignUp;
+                        _error = null;
+                      }),
+                child: Text(
+                  _isSignUp
+                      ? 'Already have an account? Sign in'
+                      : 'New here? Create an account',
                 ),
               ),
             ],
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: _busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(_isSignUp ? 'Create account' : 'Sign in'),
-            ),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _isSignUp = !_isSignUp),
-              child: Text(
-                _isSignUp
-                    ? 'Already have an account? Sign in'
-                    : 'New here? Create an account',
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

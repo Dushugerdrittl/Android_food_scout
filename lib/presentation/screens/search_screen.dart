@@ -3,16 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routes/app_router.dart';
+import '../../core/network/network_state.dart';
 import '../../models/product.dart';
 import '../../theme/app_spacing.dart';
-import '../providers/product_lookup_providers.dart';
+import '../providers/search_providers.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_retry.dart';
 import '../widgets/product_image.dart';
 
-/// Text search screen against the offline-first pipeline — the on-device
-/// cache (so previously scanned products stay searchable offline) plus the
-/// remote provider chain.
+/// Text search screen driving a debounced, offline-capable pipeline.
+///
+/// Supports category filtering, autocomplete-like recent history suggestions,
+/// and reactive state transitions (Initial, Loading, Success, NotFound, ServerError).
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -22,7 +24,6 @@ class SearchScreen extends ConsumerStatefulWidget {
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
-  String _query = '';
 
   @override
   void dispose() {
@@ -30,13 +31,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.dispose();
   }
 
-  void _submit(String value) {
-    setState(() => _query = value.trim());
+  void _onQueryChanged(String value) {
+    ref.read(searchNotifierProvider.notifier).search(value);
   }
 
   @override
   Widget build(BuildContext context) {
-    final resultsAsync = ref.watch(productSearchProvider(_query));
+    final searchState = ref.watch(searchNotifierProvider);
+    final activeCategory = ref.watch(searchNotifierProvider.notifier).activeCategory;
+    final categories = ref.watch(searchCategoriesProvider);
+    final recentSearchesAsync = ref.watch(recentSearchesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -44,54 +48,133 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           controller: _controller,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          onSubmitted: _submit,
+          onChanged: _onQueryChanged,
           decoration: const InputDecoration(
-            hintText: 'Search products, brands…',
+            hintText: 'Search products, brands...',
             border: InputBorder.none,
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Search',
-            onPressed: () => _submit(_controller.text),
-            icon: const Icon(Icons.search_rounded),
-          ),
+          if (_controller.text.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.clear_rounded),
+              onPressed: () {
+                _controller.clear();
+                _onQueryChanged('');
+              },
+            ),
         ],
-      ),
-      body: _query.isEmpty
-          ? const EmptyState(
-              icon: Icons.search_rounded,
-              title: 'Search the food database',
-              subtitle:
-                  'Try "maggi", "biscuit", "peanut butter" or a brand name '
-                  'to find products and their health scores.',
-            )
-          : resultsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => ErrorRetry(
-                message: 'Search failed.\n$error',
-                onRetry: () => ref.invalidate(productSearchProvider(_query)),
-              ),
-              data: (results) {
-                if (results.isEmpty) {
-                  return EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: 'No matches for "$_query"',
-                    subtitle:
-                        'Try a different spelling or a broader term like '
-                        'the category (e.g. "chips").',
-                  );
-                }
-                return ListView.separated(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  itemCount: results.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.xs),
-                  itemBuilder: (context, index) =>
-                      _ProductResultTile(product: results[index]),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: SizedBox(
+            height: 48,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              itemCount: categories.length,
+              separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
+              itemBuilder: (context, index) {
+                final category = categories[index];
+                final isSelected = category == activeCategory;
+                return ChoiceChip(
+                  label: Text(category),
+                  selected: isSelected,
+                  onSelected: (selected) {
+                    if (selected) {
+                      ref
+                          .read(searchNotifierProvider.notifier)
+                          .selectCategory(category);
+                    }
+                  },
                 );
               },
             ),
+          ),
+        ),
+      ),
+      body: switch (searchState.state) {
+        NetworkState.initial => _buildInitialView(recentSearchesAsync),
+        NetworkState.loading => const Center(
+            child: CircularProgressIndicator(),
+          ),
+        NetworkState.notFound => EmptyState(
+            icon: Icons.search_off_rounded,
+            title: 'No matches found',
+            subtitle: searchState.message ??
+                'Try a different spelling or select "All" categories.',
+          ),
+        NetworkState.serverError => ErrorRetry(
+            message: searchState.message ?? 'Search failed. Please try again.',
+            onRetry: () => ref
+                .read(searchNotifierProvider.notifier)
+                .search(_controller.text),
+          ),
+        NetworkState.success => ListView.separated(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            itemCount: searchState.data!.length,
+            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+            itemBuilder: (context, index) =>
+                _ProductResultTile(product: searchState.data![index]),
+          ),
+      },
+    );
+  }
+
+  Widget _buildInitialView(AsyncValue<List<String>> recentSearchesAsync) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          recentSearchesAsync.when(
+            data: (searches) {
+              if (searches.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recent Searches',
+                      style: textTheme.titleSmall?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      children: searches.map((search) {
+                        return ActionChip(
+                          avatar: const Icon(Icons.history_rounded, size: 16),
+                          label: Text(search),
+                          onPressed: () {
+                            _controller.text = search;
+                            _onQueryChanged(search);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              );
+            },
+            loading: () => const SizedBox.shrink(),
+                        error: (_, _) => const SizedBox.shrink(),
+          ),
+          const Divider(),
+          const EmptyState(
+            icon: Icons.search_rounded,
+            title: 'Search the food database',
+            subtitle:
+                'Try typing "maggi", "biscuit", "peanut butter" or a brand name '
+                'to analyze the health scores of products.',
+          ),
+        ],
+      ),
     );
   }
 }

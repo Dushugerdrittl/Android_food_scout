@@ -60,10 +60,14 @@ abstract final class AppTheme {
       colorScheme: scheme,
       textTheme: textTheme,
       useMaterial3: true,
-      scaffoldBackgroundColor: isLight ? AppColors.background : AppColors.darkBackground,
+      scaffoldBackgroundColor: isLight
+          ? AppColors.background
+          : AppColors.darkBackground,
       appBarTheme: AppBarTheme(
         centerTitle: false,
-        backgroundColor: isLight ? AppColors.background : AppColors.darkBackground,
+        backgroundColor: isLight
+            ? AppColors.background
+            : AppColors.darkBackground,
         foregroundColor: scheme.onSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -130,12 +134,18 @@ abstract final class AppTheme {
           horizontal: AppSpacing.md,
           vertical: AppSpacing.md,
         ),
-        labelStyle: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-        hintStyle: textTheme.bodyMedium?.copyWith(color: scheme.outlineVariant),
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+        hintStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isLight ? const Color(0xFF323232) : AppColors.darkSurfaceContainer,
+        backgroundColor: isLight
+            ? const Color(0xFF323232)
+            : AppColors.darkSurfaceContainer,
         contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: isLight ? Colors.white : AppColors.darkOnSurface,
         ),
@@ -143,11 +153,11 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         ),
       ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
-      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
       dividerTheme: DividerThemeData(
-        color: isLight ? const Color(0xFFE5E5E5) : AppColors.darkSurfaceContainer,
+        color: isLight
+            ? const Color(0xFFE5E5E5)
+            : AppColors.darkSurfaceContainer,
         thickness: 1,
       ),
     );

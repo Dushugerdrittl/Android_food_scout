@@ -59,6 +59,9 @@ key.properties
 firebase-debug.log
 firebase-debug.*.log
 
+# Firestore rules test dependencies
+/tools/firestore-rules-tests/node_modules/
+
 # OS / editor junk
 Thumbs.db
 Desktop.ini

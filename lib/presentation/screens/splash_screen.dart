@@ -8,6 +8,7 @@ import '../../core/constants/hive_boxes.dart';
 import '../../services/cache/offline_cache_database.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
+import '../providers/auth_providers.dart';
 import '../providers/splash_provider.dart';
 
 /// Launch splash: brand moment + app bootstrap.
@@ -28,6 +29,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late final AnimationController _controller;
   late final Animation<double> _fade;
   late final Animation<Offset> _slide;
+  bool _motionPreferenceApplied = false;
 
   @override
   void initState() {
@@ -35,7 +37,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 700),
-    )..forward();
+    );
     final curved = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
@@ -48,12 +50,25 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _controller
+        ..stop()
+        ..value = 1;
+    } else if (!_motionPreferenceApplied) {
+      _controller.forward();
+    }
+    _motionPreferenceApplied = true;
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
-  /// Routes the user based on whether onboarding has already been completed.
+  /// Restores the app only for an account or an explicitly chosen guest.
   ///
   /// On first launch (or when persistence is unavailable) the user sees the
   /// onboarding carousel + authentication. On subsequent launches the
@@ -61,9 +76,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   /// them straight into the app shell on the tab they last viewed.
   void _navigateAfterBootstrap() {
     final db = OfflineCacheDatabase.instance;
+    final user = ref.read(authenticationServiceProvider).currentUser;
+    final explicitGuest =
+        db.isInitialized &&
+        db.settings.get(SettingsKeys.explicitGuestSession) == true;
+    final hasAuthorizedSession =
+        user != null && (!user.isAnonymous || explicitGuest);
     final completed = db.isInitialized &&
         db.settings.get(SettingsKeys.onboardingCompleted) == true;
-    if (!completed) {
+    if (!hasAuthorizedSession || !completed) {
       context.go(AppRoutes.onboarding);
       return;
     }

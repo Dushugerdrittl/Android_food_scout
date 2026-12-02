@@ -23,6 +23,9 @@ jobs:
           flutter-version: '3.44.8'
           cache: true
 
+      - name: Configure environment
+        run: cp assets/env/.env.example assets/env/.env
+
       - name: Install dependencies
         run: flutter pub get
 

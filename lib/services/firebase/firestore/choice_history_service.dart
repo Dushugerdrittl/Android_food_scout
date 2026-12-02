@@ -7,25 +7,40 @@ import '../../auth/auth_service.dart';
 
 /// Syncs user choice history to Firestore (authenticated users only).
 ///
-/// Guest users have data stored locally only (Hive).
+/// Firebase-backed anonymous and registered users sync under their own UID.
+/// Local-only guests keep choice history in Hive.
 /// Authenticated users sync to Firestore under `users/{uid}/choices/{choiceId}`.
 class ChoiceHistoryService {
   ChoiceHistoryService({
-    required this._firestore,
-    required this._authService,
-  });
+    required FirebaseFirestore firestore,
+    required AuthService authService,
+  }) : _firestore = firestore, // ignore: prefer_initializing_formals
+       _authService = authService; // ignore: prefer_initializing_formals
 
   final FirebaseFirestore _firestore;
   final AuthService _authService;
 
   /// Records a user choice to Firestore if authenticated.
   /// Returns [Success] if save succeeds or user is guest (no-op).
-  Future<Result<void>> recordChoice(UserChoice choice) async {
+  Future<Result<void>> recordChoice(
+    UserChoice choice, {
+    String? ownerUid,
+  }) async {
     try {
       final uid = _authService.currentUID;
       if (uid == null || uid.isEmpty) {
+        if (ownerUid != null) {
+          return const Failure(
+            FirestoreFailure('The signed-in user changed before syncing choice.'),
+          );
+        }
         // Guest user: local storage only (no-op in this service)
         return const Success(null);
+      }
+      if (ownerUid != null && ownerUid != uid) {
+        return const Failure(
+          FirestoreFailure('Choice owner does not match the signed-in user.'),
+        );
       }
 
       await _firestore

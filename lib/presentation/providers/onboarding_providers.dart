@@ -6,7 +6,7 @@ import '../../services/cache/offline_cache_database.dart';
 import 'auth_providers.dart';
 
 /// Which auth action is currently in flight on the onboarding screen.
-enum AuthBusyAction { none, guest, google, email }
+enum AuthBusyAction { none, guest, google, email, signOut }
 
 /// Immutable state for the onboarding flow.
 class OnboardingState {
@@ -25,11 +25,16 @@ class OnboardingState {
   /// Last auth error message, or `null`.
   final String? error;
 
-  OnboardingState copyWith({int? page, AuthBusyAction? busy, String? error}) {
+  OnboardingState copyWith({
+    int? page,
+    AuthBusyAction? busy,
+    String? error,
+    bool clearError = false,
+  }) {
     return OnboardingState(
       page: page ?? this.page,
       busy: busy ?? this.busy,
-      error: error ?? this.error,
+      error: clearError ? null : error ?? this.error,
     );
   }
 }
@@ -58,14 +63,17 @@ class OnboardingController extends Notifier<OnboardingState> {
 
   /// Continues as a guest (anonymous Firebase session).
   Future<bool> continueAsGuest() => _authenticate(
-        AuthBusyAction.guest,
-        () => ref.read(authenticationServiceProvider).signInAnonymously(),
-      );
+    AuthBusyAction.guest,
+    () => ref.read(authenticationServiceProvider).signInAnonymously(),
+  );
 
   /// Signs in with Google OAuth.
-  Future<bool> signInWithGoogle() => _authenticate(
+  Future<bool> signInWithGoogle({bool confirmAccountSwitch = false}) =>
+      _authenticate(
         AuthBusyAction.google,
-        () => ref.read(authenticationServiceProvider).signInWithGoogle(),
+        () => ref
+            .read(authenticationServiceProvider)
+            .signInWithGoogle(confirmAccountSwitch: confirmAccountSwitch),
       );
 
   /// Signs in (or creates an account) with email + password.
@@ -73,24 +81,43 @@ class OnboardingController extends Notifier<OnboardingState> {
     String email,
     String password, {
     required bool isSignUp,
+    bool confirmAccountSwitch = false,
   }) {
     return _authenticate(AuthBusyAction.email, () {
       final service = ref.read(authenticationServiceProvider);
       return isSignUp
-          ? service.signUpWithEmail(email, password)
-          : service.signInWithEmail(email, password);
+          ? service.signUpWithEmail(
+              email,
+              password,
+              confirmAccountSwitch: confirmAccountSwitch,
+            )
+          : service.signInWithEmail(
+              email,
+              password,
+              confirmAccountSwitch: confirmAccountSwitch,
+            );
     });
   }
 
-  Future<bool> _authenticate(
+  /// Signs out without marking onboarding complete so the user can choose
+  /// guest mode or another sign-in method.
+  Future<bool> signOut() => _authenticate(
+    AuthBusyAction.signOut,
+    () => ref.read(authenticationServiceProvider).signOut(),
+    completeOnSuccess: false,
+  );
+
+  Future<bool> _authenticate<T>(
     AuthBusyAction action,
-    Future<Result<Object>> Function() operation,
-  ) async {
-    state = state.copyWith(busy: action, error: null);
+    Future<Result<T>> Function() operation, {
+    bool completeOnSuccess = true,
+  }) async {
+    state = state.copyWith(busy: action, clearError: true);
     try {
       final result = await operation();
       return switch (result) {
-        Success() => _markOnboardingComplete(),
+        Success() =>
+          completeOnSuccess ? _markOnboardingComplete() : _finishSignOut(),
         Failure() => _handleFailure(result as Failure),
       };
     } catch (_) {
@@ -101,6 +128,12 @@ class OnboardingController extends Notifier<OnboardingState> {
       );
       return false;
     }
+  }
+
+  bool _finishSignOut() {
+    ref.invalidate(currentUserProvider);
+    state = state.copyWith(busy: AuthBusyAction.none, clearError: true);
+    return true;
   }
 
   /// Persists that onboarding has been completed so the splash screen skips
@@ -114,19 +147,19 @@ class OnboardingController extends Notifier<OnboardingState> {
     return true;
   }
 
-  /// Completes onboarding without authenticating (the "Skip" action).
-  ///
-  /// Saves the completion flag and returns `true` so callers navigate into the
-  /// app shell immediately.
-  bool skipOnboarding() => _markOnboardingComplete();
+  /// Continues into the app for an account that is already authenticated.
+  bool continueWithExistingAccount() => _markOnboardingComplete();
 
   bool _handleFailure(Failure failure) {
-    state = state.copyWith(busy: AuthBusyAction.none, error: failure.error.message);
+    state = state.copyWith(
+      busy: AuthBusyAction.none,
+      error: failure.error.message,
+    );
     return false;
   }
 }
 
 final onboardingControllerProvider =
     NotifierProvider<OnboardingController, OnboardingState>(
-  OnboardingController.new,
-);
+      OnboardingController.new,
+    );

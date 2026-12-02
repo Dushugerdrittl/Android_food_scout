@@ -17,12 +17,10 @@ final authenticationServiceProvider = Provider<AuthenticationService>(
 /// Use with `ref.watch(authStateProvider)` to rebuild widgets on
 /// sign-in/sign-out. Starts with the current user then follows
 /// [AuthenticationService.authStateChanges].
-final authStateProvider = StreamProvider<AuthUser?>(
-  (ref) {
-    final service = ref.watch(authenticationServiceProvider);
-    return service.authStateChanges;
-  },
-);
+final authStateProvider = StreamProvider<AuthUser?>((ref) {
+  final service = ref.watch(authenticationServiceProvider);
+  return service.authStateChanges;
+});
 
 /// Snapshot convenience: the currently signed-in user, or `null`.
 ///

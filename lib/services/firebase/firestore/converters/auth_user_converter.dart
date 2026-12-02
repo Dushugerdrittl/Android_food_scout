@@ -26,6 +26,7 @@ class AuthUserConverter implements FirestoreConverter<AuthUser> {
       photoUrl: map['photoUrl'] as String?,
       isEmailVerified: map['emailVerified'] as bool? ?? false,
       createdAt: DateTime.tryParse(map['createdAt'] as String? ?? ''),
+      hasCloudIdentity: true,
     );
   }
 

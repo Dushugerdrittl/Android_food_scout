@@ -94,12 +94,52 @@ flutterfire configure
 Firestore collection schemas are documented in
 [`docs/firestore_collections.md`](docs/firestore_collections.md).
 
+Guest scan history is copied to an existing account by the authenticated
+Cloud Functions in `functions/`. Before enabling account switching with scan
+migration, install and deploy the backend from the repository root:
+
+```bash
+cd functions
+npm ci
+npm test
+cd ..
+firebase deploy --only functions
+```
+
+Functions run on Node.js 22 in `us-central1`. Deployment requires the Firebase
+CLI, a Node.js 22 runtime, and a Firebase project on the Blaze plan with billing
+enabled. Until these functions are deployed, the app cancels guest-to-account
+switches rather than switching identities without protecting guest scans.
+
 ## Testing
 
 ```bash
 flutter analyze   # static analysis (no issues expected)
 flutter test      # full suite (models, services, offline cache, screens, …)
 ```
+
+Cloud Functions can be built and tested independently:
+
+```bash
+cd functions
+npm ci
+npm test
+npm run test:emulator  # authenticated end-to-end migration test
+```
+
+The emulator test uses only the `demo-food-scout` project ID and local Auth,
+Firestore, and Functions emulators; it does not access production data.
+
+Firestore security rules can be tested locally with the Firebase Emulator:
+
+```bash
+cd tools/firestore-rules-tests
+npm install
+npm test
+```
+
+The emulator uses a demo project ID and does not access production data. The
+Firebase CLI and Java runtime must be available on `PATH`.
 
 ## Building
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:logger/logger.dart';
 
 import '../../core/errors/failure.dart';
@@ -6,9 +8,11 @@ import '../../core/utils/result.dart';
 import '../../core/utils/lru_cache.dart';
 import '../../data/repositories/firestore/product_repository.dart';
 import '../../domain/repositories/product_data_provider.dart';
+import '../../domain/services/dietary_analyzer.dart';
 import '../../models/cached_product.dart';
 import '../../models/product.dart';
 import '../cache/local_product_cache_repository.dart';
+import 'product_lookup_outcome.dart';
 
 /// Orchestrates the barcode → product lookup pipeline.
 ///
@@ -45,12 +49,15 @@ class ProductLookupService {
     required this._productRepository,
     required this._productDataProvider,
     required this._localCache,
+    DietaryAnalyzer? analyzer,
     AppLogger? logger,
-  }) : _logger = logger ?? AppLogger(category: 'ProductLookup');
+  })  : _analyzer = analyzer ?? const DietaryAnalyzer(),
+        _logger = logger ?? AppLogger(category: 'ProductLookup');
 
   final ProductRepository _productRepository;
   final ProductDataProvider _productDataProvider;
   final LocalProductCacheRepository _localCache;
+  final DietaryAnalyzer _analyzer;
   final AppLogger _logger;
 
   /// In-memory LRU cache for hot products (avoids Hive/Firestore deserialization).
@@ -128,10 +135,75 @@ class ProductLookupService {
     }
   }
 
-  /// Writes [product] into the on-device cache (best-effort, non-fatal).
+  /// Stale-while-revalidate lookup that distinguishes found, not-found and
+  /// error outcomes for the "product not found" card flow.
+  ///
+  /// Fast path: a device-cache hit returns the product immediately and kicks
+  /// off a background revalidation against Firestore + the provider chain (the
+  /// fresh result replaces the cache when it lands) — the caller never blocks
+  /// on the network. A cache miss performs a blocking [lookupBarcode].
+  ///
+  /// An unknown barcode resolves to [ProductNotFound] (NOT a [Failure]) so the
+  /// scanner can show an informative card without polluting recent scans with
+  /// a generic "Unknown product" row.
+  Future<Result<ProductLookupOutcome>> lookupDetailed(String barcode) async {
+    if (barcode.trim().isEmpty) {
+      return const Failure(ValidationFailure('Barcode must not be empty'));
+    }
+
+    // 1. On-device cache hit → return immediately, revalidate in background.
+    final cached = await _localCache.getCached(barcode);
+    switch (cached) {
+      case Success(:final value) when value != null:
+        _memoryCache.put(barcode, value.product);
+        unawaited(_revalidateInBackground(barcode));
+        return Success(
+          ProductFound(
+            value.product,
+            fromCache: true,
+            isStale: false,
+          ),
+        );
+      case Success():
+      case Failure():
+        // No usable cache entry — fall through to a blocking lookup.
+        break;
+    }
+
+    // 2. Blocking path: device cache → Firestore → provider chain.
+    final result = await lookupBarcode(barcode);
+    return switch (result) {
+      Success(:final value) => Success(ProductFound(value)),
+      Failure(:final error) when error is NotFoundFailure =>
+        Success(ProductNotFound(barcode)),
+      Failure(:final error) => Success(ProductLookupError(error)),
+    };
+  }
+
+  /// Refreshes [barcode] from the cloud cache + provider chain in the
+  /// background, then updates the in-memory cache. Non-fatal: the value we
+  /// already returned to the caller remains valid while this runs.
+  Future<void> _revalidateInBackground(String barcode) async {
+    try {
+      final result = await lookupBarcode(barcode);
+      if (result case Success(:final value)) {
+        _memoryCache.put(barcode, value);
+      }
+    } on Object catch (error) {
+      _logger.log(Level.warning, 'background revalidation failed', error: error);
+    }
+  }
+
+  /// Writes [product] into the on-device cache (best-effort, non-fatal),
+  /// attaching a freshly computed [DietaryTag] so dietary filtering works
+  /// fully offline on subsequent scans.
   Future<void> _warmDeviceCache(Product product) async {
     await _localCache.cacheProduct(
-      CachedProduct(product: product, cachedAt: DateTime.now().toUtc()),
+      CachedProduct(
+        product: product,
+        cachedAt: DateTime.now().toUtc(),
+        dietaryTag: _analyzer.analyze(product),
+      ),
     );
   }
 

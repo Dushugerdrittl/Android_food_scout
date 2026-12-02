@@ -29,6 +29,24 @@ service cloud.firestore {
       allow delete: if isOwner(uid);
     }
 
+    // ── User choices subcollection ───────────────────────────────────
+
+    match /users/{uid}/choices/{choiceId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid);
+      allow delete: if isOwner(uid);
+    }
+
+    // ── Account preferences ──────────────────────────────────────────
+
+    match /users/{uid}/settings/{settingId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid);
+      allow delete: if isOwner(uid);
+    }
+
     // ── Product catalog (read-only public) ───────────────────────────
 
     match /products/{barcode} {
@@ -39,8 +57,11 @@ service cloud.firestore {
     // ── Guest device tracking ────────────────────────────────────────
 
     match /guest_devices/{deviceId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if isOwner(resource.data.ownerUid);
+      allow create: if isOwner(request.resource.data.ownerUid);
+      allow update: if isOwner(resource.data.ownerUid)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isOwner(resource.data.ownerUid);
     }
 
     // ── Default deny ─────────────────────────────────────────────────

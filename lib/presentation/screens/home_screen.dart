@@ -3,16 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routes/app_router.dart';
+import '../../core/errors/failure.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../providers/history_providers.dart';
 import '../providers/merged_scan_history_provider.dart';
+import '../providers/streak_provider.dart';
 import '../providers/synced_history_providers.dart';
 import '../providers/user_choice_history_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/habit_insights_card.dart';
 import '../widgets/scan_history_tile.dart';
 import '../widgets/section_header.dart';
+import '../widgets/skeleton_loading.dart';
 
 /// Home tab: greeting, quick actions and the most recent scans.
 class HomeScreen extends ConsumerWidget {
@@ -31,9 +34,9 @@ class HomeScreen extends ConsumerWidget {
             Text(
               'Scan • Learn • Choose better',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -45,58 +48,81 @@ class HomeScreen extends ConsumerWidget {
         },
         child: Consumer(
           builder: (context, ref, _) {
-            final choices = ref.watch(userChoiceHistoryProvider);
+            final choicesAsync = ref.watch(userChoiceHistoryProvider);
+            final streakEnabled = ref.watch(streakEnabledProvider);
+            final streakCount = ref.watch(streakProvider);
             return ListView(
               padding: const EdgeInsets.all(AppSpacing.lg),
               children: [
                 _GreetingCard(),
                 const SectionSpacer(),
                 _QuickActions(),
-                if (choices.isNotEmpty) ...[
+                if (streakEnabled && streakCount > 0) ...[
                   const SectionSpacer(),
-                  HabitInsightsCard(choices: choices),
+                  _StreakCard(count: streakCount),
                 ],
+                choicesAsync.when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
+                  data: (choices) {
+                    if (choices.isNotEmpty) {
+                      return Column(
+                        children: [
+                          const SectionSpacer(),
+                          HabitInsightsCard(choices: choices),
+                        ],
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
                 const SectionSpacer(),
                 SectionHeader(
                   title: 'Recent scans',
                   actionLabel: 'View all',
                   onAction: () => context.go(AppRoutes.history),
                 ),
-            const SectionSpacer(),
-            recentScans.when(
-              loading: () => const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(AppSpacing.lg),
-                  child: CircularProgressIndicator(),
+                const SectionSpacer(),
+                recentScans.when(
+                  loading: () => Column(
+                    children: [
+                      for (var i = 0; i < 5; i++) ...[
+                        const ScanHistoryTileSkeleton(),
+                        if (i < 4) const SizedBox(height: AppSpacing.sm),
+                      ],
+                    ],
+                  ),
+                  error: (error, _) => Text(
+                    error is AppFailure
+                        ? error.message
+                        : 'Unexpected history error: $error',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  data: (scans) {
+                    if (scans.isEmpty) {
+                      return const EmptyState(
+                        icon: Icons.qr_code_scanner_rounded,
+                        title: 'No scans yet',
+                        subtitle:
+                            'Scan a product barcode to see its health score here.',
+                        actionLabel: 'Start scanning',
+                      );
+                    }
+                    final recent = scans.take(5).toList();
+                    return Column(
+                      children: [
+                        for (final scan in recent)
+                          ScanHistoryTile(
+                            scan: scan,
+                            onTap: () =>
+                                context.push(AppRoutes.productOf(scan.barcode)),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-              ),
-              error: (error, _) => Text(
-                'Could not load your recent scans.',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              data: (scans) {
-                if (scans.isEmpty) {
-                  return const EmptyState(
-                    icon: Icons.qr_code_scanner_rounded,
-                    title: 'No scans yet',
-                    subtitle:
-                        'Scan a product barcode to see its health score here.',
-                    actionLabel: 'Start scanning',
-                  );
-                }
-                final recent = scans.take(5).toList();
-                return Column(
-                  children: [
-                    for (final scan in recent)
-                      ScanHistoryTile(
-                        scan: scan,
-                        onTap: () =>
-                            context.push(AppRoutes.productOf(scan.barcode)),
-                      ),
-                  ],
-                );
-              },
-            ),
               ],
             );
           },
@@ -114,8 +140,8 @@ class _GreetingCard extends StatelessWidget {
     final greeting = hour < 12
         ? 'Good morning'
         : hour < 17
-            ? 'Good afternoon'
-            : 'Good evening';
+        ? 'Good afternoon'
+        : 'Good evening';
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -133,18 +159,67 @@ class _GreetingCard extends StatelessWidget {
           Text(
             '$greeting 👋',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Ready to make a healthier choice today?',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Colors.white70,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Displays the weekly scan streak.
+class _StreakCard extends StatelessWidget {
+  const _StreakCard({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Card(
+      color: scheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Row(
+          children: [
+            Icon(
+              Icons.local_fire_department_rounded,
+              color: scheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Weekly Streak',
+                    style: textTheme.titleMedium?.copyWith(
+                      color: scheme.onTertiaryContainer,
+                    ),
+                  ),
+                  Text(
+                    '$count consecutive active '
+                    '${count == 1 ? 'week' : 'weeks'} — keep it up!',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: scheme.onTertiaryContainer.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -213,10 +288,7 @@ class _QuickActionCard extends StatelessWidget {
             children: [
               Icon(icon, size: 28, color: scheme.primary),
               const SizedBox(height: AppSpacing.sm),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
+              Text(label, style: Theme.of(context).textTheme.labelLarge),
             ],
           ),
         ),

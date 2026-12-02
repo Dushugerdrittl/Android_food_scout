@@ -13,11 +13,13 @@ import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/models/scan_history.dart';
+import 'package:scout_analysis/presentation/providers/favorites_provider.dart';
 import 'package:scout_analysis/presentation/providers/history_providers.dart';
 import 'package:scout_analysis/presentation/providers/product_lookup_providers.dart';
 import 'package:scout_analysis/presentation/providers/scan_history_sync_service_provider.dart';
 import 'package:scout_analysis/presentation/screens/product_detail_screen.dart';
 import 'package:scout_analysis/presentation/screens/scanner_screen.dart';
+import 'package:scout_analysis/presentation/widgets/skeleton_loading.dart';
 import 'package:scout_analysis/services/auth/auth_service.dart';
 import 'package:scout_analysis/services/barcode_scanning/barcode_scan.dart';
 import 'package:scout_analysis/services/barcode_scanning/barcode_scanner_providers.dart';
@@ -114,14 +116,15 @@ class _FakeScannerPlatform implements ScannerPlatform {
 }
 
 class _MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
+
 class _MockAuthService extends Mock implements AuthService {}
 
 class _FakeScanHistorySyncService extends ScanHistorySyncService {
   _FakeScanHistorySyncService()
-      : super(
-          firestore: _MockFirebaseFirestore(),
-          authService: _MockAuthService(),
-        );
+    : super(
+        firestore: _MockFirebaseFirestore(),
+        authService: _MockAuthService(),
+      );
 
   @override
   Future<Result<void>> recordScan(ScanHistory scan) async {
@@ -170,6 +173,18 @@ Future<void> _emitAndPush(
   await tester.pump(const Duration(milliseconds: 400));
 }
 
+/// Bounded pump used instead of `pumpAndSettle` for scanner tests.
+///
+/// The scanner screen runs a continuously repeating laser-sweep animation, so
+/// `pumpAndSettle` would never settle. Pushing a fixed window of fake time
+/// lets async navigations / lookups complete while the animation is running.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
   testWidgets('navigates to product detail before the lookup completes and '
       'records the full profile afterwards', (tester) async {
@@ -186,7 +201,10 @@ void main() {
                 (lookups[barcode] ??= Completer<Product>()).future,
           ),
           scanHistoryControllerProvider.overrideWith(() => history),
-          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
+          scanHistorySyncServiceProvider.overrideWith(
+            (ref) => _FakeScanHistorySyncService(),
+          ),
+          isFavoriteProvider.overrideWith((ref, barcode) => false),
         ],
         child: MaterialApp.router(routerConfig: _buildRouter()),
       ),
@@ -196,7 +214,7 @@ void main() {
     await _emitAndPush(tester, platform, _ean);
 
     expect(find.byType(ProductDetailScreen), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(ProductDetailSkeleton), findsOneWidget);
     expect(history.recorded, isEmpty);
 
     lookups[_ean.value]!.complete(_product);
@@ -225,7 +243,10 @@ void main() {
             (ref, barcode) async => throw const NotFoundFailure('unknown'),
           ),
           scanHistoryControllerProvider.overrideWith(() => history),
-          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
+          scanHistorySyncServiceProvider.overrideWith(
+            (ref) => _FakeScanHistorySyncService(),
+          ),
+          isFavoriteProvider.overrideWith((ref, barcode) => false),
         ],
         child: MaterialApp.router(routerConfig: _buildRouter()),
       ),
@@ -233,7 +254,7 @@ void main() {
     await tester.pump();
 
     platform.emitBarcode(_ean);
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(find.text('Product not found'), findsOneWidget);
     expect(history.recorded, hasLength(1));
@@ -242,7 +263,7 @@ void main() {
     expect(history.recorded.single.healthScore, isNull);
 
     platform.emitBarcode(_otherEan);
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(history.recorded, hasLength(2));
     expect(history.recorded.last.barcode, _otherEan.value);
@@ -260,7 +281,10 @@ void main() {
           scannerPlatformProvider.overrideWithValue(platform),
           productDetailProvider.overrideWith((ref, barcode) async => _product),
           scanHistoryControllerProvider.overrideWith(() => history),
-          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
+          scanHistorySyncServiceProvider.overrideWith(
+            (ref) => _FakeScanHistorySyncService(),
+          ),
+          isFavoriteProvider.overrideWith((ref, barcode) => false),
         ],
         child: MaterialApp.router(routerConfig: _buildRouter()),
       ),
@@ -268,7 +292,7 @@ void main() {
     await tester.pump();
 
     platform.emitBarcode(_ean);
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(tester.takeException(), isNull);
     expect(history.recorded, isEmpty);
@@ -276,7 +300,7 @@ void main() {
 
     history.recordError = null;
     platform.emitBarcode(_otherEan);
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(history.recorded, hasLength(1));
     expect(history.recorded.single.barcode, _otherEan.value);
@@ -301,7 +325,10 @@ void main() {
                 (lookups[barcode] ??= Completer<Product>()).future,
           ),
           scanHistoryControllerProvider.overrideWith(() => history),
-          scanHistorySyncServiceProvider.overrideWith((ref) => _FakeScanHistorySyncService()),
+          scanHistorySyncServiceProvider.overrideWith(
+            (ref) => _FakeScanHistorySyncService(),
+          ),
+          isFavoriteProvider.overrideWith((ref, barcode) => false),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -312,7 +339,7 @@ void main() {
 
     expect(find.byType(ProductDetailScreen), findsOneWidget);
     router.go('/host');
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(find.byType(ScannerScreen), findsNothing);
 
     lookups[_ean.value]!.complete(_product);
@@ -380,7 +407,7 @@ void main() {
 
       platform.permissionStatus = ScannerPermissionStatus.authorized;
       platform.emitPermission(ScannerPermissionStatus.authorized);
-      await tester.pumpAndSettle();
+      await _settle(tester);
 
       expect(find.text('Point the frame at a product barcode'), findsOneWidget);
       expect(platform.startCalls, greaterThan(startsBefore));

@@ -11,14 +11,14 @@ import './converters/scan_record_converter.dart';
 
 /// Syncs scan history to Firestore.
 ///
-/// Every user (guest, Google, email) gets a UID and writes to the same
-/// `users/{uid}/scans/{scanId}` collection. Local Hive remains the source of
-/// truth; Firestore is the cloud backup.
+/// Firebase-backed identities, including anonymous users, write to their own
+/// `users/{uid}/scans/{scanId}` collection. Local-only guests remain on-device.
 class ScanHistorySyncService {
   ScanHistorySyncService({
-    required this._firestore,
-    required this._authService,
-  });
+    required FirebaseFirestore firestore,
+    required AuthService authService,
+  }) : _firestore = firestore, // ignore: prefer_initializing_formals
+       _authService = authService; // ignore: prefer_initializing_formals
 
   static const _deviceIdKey = 'scan_sync_device_id';
 
@@ -49,27 +49,26 @@ class ScanHistorySyncService {
       'device-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
 
   static ScanRecord toRecord(ScanHistory scan) => ScanRecord(
-        barcode: scan.barcode,
-        scannedAt: scan.scanTime,
-        method: ScanMethod.camera,
-        product: null,
-        userId: scan.userId,
-        productName: scan.productName,
-        image: scan.image,
-        healthScore: scan.healthScore,
-        searchStatus: scan.searchStatus,
-      );
+    barcode: scan.barcode,
+    scannedAt: scan.scanTime,
+    method: ScanMethod.camera,
+    product: null,
+    userId: scan.userId,
+    productName: scan.productName,
+    image: scan.image,
+    healthScore: scan.healthScore,
+    searchStatus: scan.searchStatus,
+  );
 
-  static ScanHistory toHistory(ScanRecord record, String uid) =>
-      ScanHistory(
-        userId: record.userId ?? uid,
-        barcode: record.barcode,
-        scanTime: record.scannedAt,
-        productName: record.productName,
-        image: record.image,
-        healthScore: record.healthScore,
-        searchStatus: record.searchStatus ?? SearchStatus.found,
-      );
+  static ScanHistory toHistory(ScanRecord record, String uid) => ScanHistory(
+    userId: record.userId ?? uid,
+    barcode: record.barcode,
+    scanTime: record.scannedAt,
+    productName: record.productName,
+    image: record.image,
+    healthScore: record.healthScore,
+    searchStatus: record.searchStatus ?? SearchStatus.found,
+  );
 
   /// Records a single scan to Firestore.
   ///
@@ -79,7 +78,19 @@ class ScanHistorySyncService {
   Future<Result<void>> recordScan(ScanHistory scan) async {
     try {
       final uid = _authService.currentUID;
-      if (uid == null || uid.isEmpty) return const Success(null);
+      if (uid == null || uid.isEmpty) {
+        if (scan.userId.isNotEmpty) {
+          return const Failure(
+            FirestoreFailure('The signed-in user changed before syncing scan.'),
+          );
+        }
+        return const Success(null);
+      }
+      if (scan.userId != uid) {
+        return const Failure(
+          FirestoreFailure('Scan owner does not match the signed-in user.'),
+        );
+      }
 
       final map = const ScanRecordConverter().toMap(toRecord(scan));
       map['syncedAt'] = FieldValue.serverTimestamp();
@@ -94,9 +105,13 @@ class ScanHistorySyncService {
 
       return const Success(null);
     } on FirebaseException catch (error) {
-      return Failure(FirestoreFailure('Failed to record scan: ${error.message}'));
+      return Failure(
+        FirestoreFailure('Failed to record scan: ${error.message}'),
+      );
     } catch (error) {
-      return Failure(FirestoreFailure('Unexpected error recording scan: $error'));
+      return Failure(
+        FirestoreFailure('Unexpected error recording scan: $error'),
+      );
     }
   }
 
@@ -115,14 +130,23 @@ class ScanHistorySyncService {
 
       final converter = const ScanRecordConverter();
       final scans = snapshot.docs
-          .map((doc) => toHistory(converter.fromMap(doc.data(), documentId: doc.id), uid))
+          .map(
+            (doc) => toHistory(
+              converter.fromMap(doc.data(), documentId: doc.id),
+              uid,
+            ),
+          )
           .toList();
 
       return Success(scans);
     } on FirebaseException catch (error) {
-      return Failure(FirestoreFailure('Failed to fetch scans: ${error.message}'));
+      return Failure(
+        FirestoreFailure('Failed to fetch scans: ${error.message}'),
+      );
     } catch (error) {
-      return Failure(FirestoreFailure('Unexpected error fetching scans: $error'));
+      return Failure(
+        FirestoreFailure('Unexpected error fetching scans: $error'),
+      );
     }
   }
 
@@ -141,15 +165,20 @@ class ScanHistorySyncService {
         .orderBy('scannedAt', descending: true)
         .snapshots()
         .map((snapshot) {
-      try {
-        final scans = snapshot.docs
-            .map((doc) => toHistory(converter.fromMap(doc.data(), documentId: doc.id), uid))
-            .toList();
-        return Success(scans);
-      } catch (error) {
-        return Failure(FirestoreFailure('Failed to parse scans: $error'));
-      }
-    });
+          try {
+            final scans = snapshot.docs
+                .map(
+                  (doc) => toHistory(
+                    converter.fromMap(doc.data(), documentId: doc.id),
+                    uid,
+                  ),
+                )
+                .toList();
+            return Success(scans);
+          } catch (error) {
+            return Failure(FirestoreFailure('Failed to parse scans: $error'));
+          }
+        });
   }
 
   /// Bulk-syncs local scans to Firestore.
@@ -159,7 +188,21 @@ class ScanHistorySyncService {
   Future<Result<void>> syncScansToCloud(List<ScanHistory> scans) async {
     try {
       final uid = _authService.currentUID;
-      if (uid == null || uid.isEmpty) return const Success(null);
+      if (uid == null || uid.isEmpty) {
+        if (scans.any((scan) => scan.userId.isNotEmpty)) {
+          return const Failure(
+            FirestoreFailure(
+              'The signed-in user changed before syncing scans.',
+            ),
+          );
+        }
+        return const Success(null);
+      }
+      if (scans.any((scan) => scan.userId != uid)) {
+        return const Failure(
+          FirestoreFailure('A scan owner does not match the signed-in user.'),
+        );
+      }
 
       final batch = _firestore.batch();
       final converter = const ScanRecordConverter();

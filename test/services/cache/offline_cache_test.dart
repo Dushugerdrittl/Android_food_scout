@@ -10,11 +10,14 @@ import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
 import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/models/scan_history.dart';
+import 'package:scout_analysis/models/user_choice.dart';
 import 'package:scout_analysis/services/cache/key_value_store.dart';
+import 'package:scout_analysis/services/cache/legacy_scan_migration_service.dart';
 import 'package:scout_analysis/services/cache/local_product_cache_repository.dart';
 import 'package:scout_analysis/services/cache/offline_cache_database.dart';
 import 'package:scout_analysis/services/cache/product_cache_policy.dart';
 import 'package:scout_analysis/services/cache/scan_store.dart';
+import 'package:scout_analysis/services/cache/user_choice_store.dart';
 
 /// In-memory [KeyValueStore] fake — no Hive/plugins required.
 class InMemoryKeyValueStore implements KeyValueStore<Map<String, dynamic>> {
@@ -230,6 +233,71 @@ void main() {
       expect(scans.map((s) => s.scanTime), [t2, t1]);
     });
 
+    test('decodes nested Hive maps with dynamic key types', () async {
+      await store.put('legacy-scan', {
+        'scan': {
+          'userId': 'account-a',
+          'barcode': '8901058000818',
+          'scanTime': DateTime.utc(2026, 8, 6, 10).toIso8601String(),
+          'healthScore': <dynamic, dynamic>{
+            'overallScore': 72,
+            'positives': <dynamic>['High fibre'],
+            'warnings': <dynamic>[],
+            'recommendations': <dynamic>[],
+          },
+        },
+        'synced': true,
+      });
+
+      final result = await scanStore.recent(ownerUid: 'account-a');
+      expect(result, isA<Success<List<ScanHistory>>>());
+      final scans = (result as Success<List<ScanHistory>>).value;
+      expect(scans, hasLength(1));
+      expect(scans.single.healthScore?.overallScore, 72);
+      expect(scans.single.healthScore?.positives, ['High fibre']);
+      expect((await store.get('legacy-scan'))?['schemaVersion'], 1);
+    });
+
+    test(
+      'skips malformed entries and reports only relevant diagnostics',
+      () async {
+        await store.put('corrupt-account-a', {
+          'schemaVersion': 1,
+          'scan': {
+            'userId': 'account-a',
+            'barcode': 123,
+            'scanTime': DateTime.utc(2026, 8, 6, 10).toIso8601String(),
+          },
+          'synced': true,
+        });
+        await store.put('corrupt-account-b', {
+          'schemaVersion': 1,
+          'scan': {'userId': 'account-b', 'barcode': 456},
+          'synced': true,
+        });
+        await scanStore.save(
+          _scan(DateTime.utc(2026, 8, 6, 11)).copyWith(userId: 'account-a'),
+        );
+
+        final recent = await scanStore.recent(ownerUid: 'account-a');
+        expect((recent as Success<List<ScanHistory>>).value, hasLength(1));
+        final pending = await scanStore.pendingSync(ownerUid: 'account-a');
+        expect((pending as Success<List<ScanHistory>>).value, hasLength(1));
+
+        final diagnostics = await scanStore.diagnostics(ownerUid: 'account-a');
+        final counts = (diagnostics as Success<ScanStoreDiagnostics>).value;
+        expect(counts.accountOwnedCount, 1);
+        expect(counts.legacyUnownedCount, 0);
+        expect(counts.unreadableCount, 1);
+
+        final otherAccount = await scanStore.diagnostics(ownerUid: 'account-b');
+        expect(
+          (otherAccount as Success<ScanStoreDiagnostics>).value.unreadableCount,
+          1,
+        );
+      },
+    );
+
     test('caps recent at the requested limit', () async {
       for (var i = 0; i < 5; i++) {
         await scanStore.save(_scan(DateTime.utc(2026, 8, 6, i)));
@@ -261,9 +329,118 @@ void main() {
       },
     );
 
+    test(
+      'owner filters keep another account and guest scans separate',
+      () async {
+        final time = DateTime.utc(2026, 8, 6, 10);
+        await scanStore.save(_scan(time).copyWith(userId: 'account-a'));
+        await scanStore.save(
+          _scan(
+            time.add(const Duration(minutes: 1)),
+          ).copyWith(userId: 'account-b'),
+        );
+        await scanStore.save(_scan(time.add(const Duration(minutes: 2))));
+
+        final recent =
+            (await scanStore.recent(ownerUid: 'account-a', includeUnowned: true)
+                    as Success<List<ScanHistory>>)
+                .value;
+        final pending =
+            (await scanStore.pendingSync(ownerUid: 'account-a')
+                    as Success<List<ScanHistory>>)
+                .value;
+
+        expect(recent.map((scan) => scan.userId), ['', 'account-a']);
+        expect(pending.map((scan) => scan.userId), ['account-a']);
+      },
+    );
+
+    test('migrates only unowned scans to the confirmed account', () async {
+      final legacyScan = _scan(DateTime.utc(2026, 8, 6, 10));
+      final guestScan = _scan(
+        DateTime.utc(2026, 8, 6, 11),
+      ).copyWith(userId: 'local-guest');
+      await scanStore.save(legacyScan);
+      await scanStore.save(guestScan);
+      final migration = LegacyScanMigrationService(scanStore);
+
+      final preview = await migration.findUnownedScans('google-account');
+      expect(preview, isA<Success<List<ScanHistory>>>());
+      expect((preview as Success<List<ScanHistory>>).value, [legacyScan]);
+
+      final result = await migration.migrateUnownedScans('google-account');
+      expect(result, isA<Success<int>>());
+      expect((result as Success<int>).value, 1);
+
+      final accountScans =
+          (await scanStore.recent(ownerUid: 'google-account')
+                  as Success<List<ScanHistory>>)
+              .value;
+      final guestScans =
+          (await scanStore.recent(ownerUid: 'local-guest')
+                  as Success<List<ScanHistory>>)
+              .value;
+      expect(accountScans.single.userId, 'google-account');
+      expect(guestScans, [guestScan]);
+      expect(
+        (await migration.findUnownedScans('google-account')
+                as Success<List<ScanHistory>>)
+            .value,
+        isEmpty,
+      );
+    });
+
     test('marks a missing key as a no-op success', () async {
       final result = await scanStore.markSynced('does-not-exist');
       expect(result, isA<Success<void>>());
+    });
+
+    group('HiveUserChoiceStore', () {
+      late HiveUserChoiceStore choiceStore;
+
+      setUp(() {
+        choiceStore = HiveUserChoiceStore(store: InMemoryKeyValueStore());
+      });
+
+      test('isolates choices and sync acknowledgements by owner', () async {
+        final time = DateTime.utc(2026, 8, 6, 10);
+        UserChoice choice(String owner) => UserChoice(
+          id: 'same-choice-id',
+          productName: owner,
+          score: 80,
+          riskLevel: 'low',
+          scannedAt: time,
+        );
+        await choiceStore.save(choice('account-a'), ownerUid: 'account-a');
+        await choiceStore.save(choice('account-b'), ownerUid: 'account-b');
+        await choiceStore.save(choice('guest'));
+
+        final accountA =
+            (await choiceStore.recent(ownerUid: 'account-a')
+                    as Success<List<UserChoice>>)
+                .value;
+        final pendingA =
+            (await choiceStore.pendingSync(ownerUid: 'account-a')
+                    as Success<List<UserChoice>>)
+                .value;
+
+        expect(accountA.map((choice) => choice.productName), ['account-a']);
+        expect(pendingA, hasLength(1));
+
+        await choiceStore.markSynced('same-choice-id', ownerUid: 'account-a');
+        expect(
+          (await choiceStore.pendingSync(ownerUid: 'account-a')
+                  as Success<List<UserChoice>>)
+              .value,
+          isEmpty,
+        );
+        expect(
+          (await choiceStore.pendingSync(ownerUid: 'account-b')
+                  as Success<List<UserChoice>>)
+              .value,
+          hasLength(1),
+        );
+      });
     });
 
     test('bounds the box, dropping the oldest scans', () async {

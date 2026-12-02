@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +13,8 @@ import '../../core/utils/validators.dart';
 import '../../models/health_score.dart';
 import '../../models/scan_history.dart';
 import '../../presentation/providers/history_providers.dart';
-import '../../presentation/providers/scan_history_sync_service_provider.dart';
+import '../../presentation/providers/merged_scan_history_provider.dart';
+import '../../presentation/providers/sync_queue_provider.dart';
 import '../../services/product_lookup/product_lookup_providers.dart';
 import '../providers/auth_providers.dart';
 import '../../shared/enums/search_status.dart';
@@ -77,7 +80,8 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
       scanTime: DateTime.now().toUtc(),
     );
     await ref.read(scanHistoryControllerProvider.notifier).record(scanToRecord);
-    await ref.read(scanHistorySyncServiceProvider).recordScan(scanToRecord);
+    ref.invalidate(mergedScanHistoryProvider);
+    unawaited(ref.read(syncQueueServiceProvider.notifier).syncNow());
 
     if (!mounted) return;
 

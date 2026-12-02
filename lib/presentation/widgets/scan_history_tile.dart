@@ -9,16 +9,24 @@ import 'product_image.dart';
 
 /// List tile for a single scanned product (history + home recent scans).
 class ScanHistoryTile extends StatelessWidget {
-  const ScanHistoryTile({super.key, required this.scan, this.onTap});
+  const ScanHistoryTile({
+    super.key,
+    required this.scan,
+    required this.onTap,
+    this.onReScan,
+  });
 
   const ScanHistoryTile.fromChoice({
+    // ignore: unused_element
     super.key,
     required UserChoice choice,
     this.onTap,
+    this.onReScan,
   }) : scan = choice;
 
   final dynamic scan; // Can be ScanHistory or UserChoice
   final VoidCallback? onTap;
+  final VoidCallback? onReScan;
 
   String get _barcode {
     if (scan is ScanHistory) return scan.barcode;
@@ -53,6 +61,7 @@ class ScanHistoryTile extends StatelessWidget {
     return Card(
       child: ListTile(
         onTap: onTap,
+        onLongPress: onReScan,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.sm,
           vertical: AppSpacing.xs,
@@ -62,6 +71,8 @@ class ScanHistoryTile extends StatelessWidget {
           width: 56,
           height: 56,
           borderRadius: AppSpacing.radiusSm,
+          // 56dp tile ≈ 168 physical px on a 3x device.
+          cacheWidth: 56 * 3,
         ),
         title: Text(
           _productName ?? 'Unknown product',
@@ -81,21 +92,25 @@ class ScanHistoryTile extends StatelessWidget {
         ),
         trailing: score == null
             ? null
-            : Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: HealthScoreGauge.colorFor(score)
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-                ),
-                child: Text(
-                  '$score',
-                  style: textTheme.labelLarge?.copyWith(
-                    color: HealthScoreGauge.colorFor(score),
-                    fontWeight: FontWeight.w700,
+            : Tooltip(
+                message: HealthScoreGauge.labelFor(score),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: HealthScoreGauge.colorFor(
+                      score,
+                    ).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                  ),
+                  child: Text(
+                    '$score',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: HealthScoreGauge.colorFor(score),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),

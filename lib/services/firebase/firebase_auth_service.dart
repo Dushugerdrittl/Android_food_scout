@@ -1,14 +1,11 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:io' show Platform;
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 
+import '../../core/constants/hive_boxes.dart';
 import '../../core/errors/failure.dart';
 import '../../core/utils/result.dart';
 import '../../domain/entities/auth_user.dart';
@@ -29,13 +26,19 @@ class FirebaseAuthService implements AuthenticationService {
   FirebaseAuthService({
     FirebaseAuth? auth,
     GoogleSignIn? googleSignIn,
-  })  : _auth = auth ?? FirebaseAuth.instance,
-        _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
+    OfflineCacheDatabase? database,
+  }) : _authInstance = auth,
+       _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
+       _database = database ?? OfflineCacheDatabase.instance;
 
-  final FirebaseAuth _auth;
+  final FirebaseAuth? _authInstance;
   final GoogleSignIn _googleSignIn;
+  final OfflineCacheDatabase _database;
+
+  FirebaseAuth get _auth => _authInstance ?? FirebaseAuth.instance;
 
   bool _googleInitialized = false;
+  Future<Result<AuthUser>>? _anonymousSignInInFlight;
 
   // ── Auth-state stream ────────────────────────────────────────────────
 
@@ -43,43 +46,116 @@ class FirebaseAuthService implements AuthenticationService {
   /// Mirrors [FirebaseAuth.idTokenChanges] semantics: fires on sign-in,
   /// sign-out, token refresh, and profile changes. Also emits the local
   /// guest if no Firebase user is signed in but a local guest exists.
+  /// Respects the `guest_mode` flag: when true, treats the Firebase user
+  /// as a guest (keeps UID but shows as anonymous).
   @override
-  Stream<AuthUser?> get authStateChanges =>
-      _auth.idTokenChanges().asyncMap(_mapFirebaseOrLocal);
+  Stream<AuthUser?> get authStateChanges {
+    try {
+      return _auth.idTokenChanges().asyncMap(_mapFirebaseOrLocal);
+    } on Object catch (error, stackTrace) {
+      return Stream<AuthUser?>.error(error, stackTrace);
+    }
+  }
 
   @override
   AuthUser? get currentUser {
-    final firebaseUser = _auth.currentUser;
-    if (firebaseUser != null) return _mapUser(firebaseUser);
+    User? firebaseUser;
+    try {
+      firebaseUser = _auth.currentUser;
+    } on Object catch (error) {
+      debugPrint('Firebase Auth is unavailable: $error');
+    }
+    if (firebaseUser != null) {
+      // Check guest_mode flag — if set, present as guest but keep UID.
+      try {
+        final db = _database;
+        if (db.isInitialized && db.settings.get('guest_mode') == true) {
+          return AuthUser(
+            uid: firebaseUser.uid,
+            provider: AuthProvider.anonymous,
+            displayName: 'Guest',
+            email: firebaseUser.email,
+            photoUrl: firebaseUser.photoURL,
+            hasCloudIdentity: true,
+          );
+        }
+      } catch (_) {}
+      return _mapUser(firebaseUser);
+    }
     // Synchronous fallback for local guest (Hive is synchronous for reads).
     try {
-      final db = OfflineCacheDatabase.instance;
+      final db = _database;
       if (!db.isInitialized) return null;
       final uid = db.settings.get('local_guest_uid') as String?;
       if (uid == null) return null;
-      return AuthUser(uid: uid, provider: AuthProvider.anonymous, displayName: 'Guest');
+      return AuthUser(
+        uid: uid,
+        provider: AuthProvider.anonymous,
+        displayName: 'Guest',
+      );
     } catch (_) {
       return null;
     }
   }
 
   @override
-  bool get isSignedIn => _auth.currentUser != null || _hasLocalGuest();
+  bool get isSignedIn {
+    User? firebaseUser;
+    try {
+      firebaseUser = _auth.currentUser;
+    } on Object catch (error) {
+      debugPrint('Firebase Auth is unavailable: $error');
+    }
+    if (firebaseUser != null) return true;
+    return _hasLocalGuest();
+  }
 
   /// Maps a Firebase [User] to [AuthUser], or falls back to local guest.
+  /// Respects the `guest_mode` flag.
   Future<AuthUser?> _mapFirebaseOrLocal(User? firebaseUser) async {
-    if (firebaseUser != null) return _mapUser(firebaseUser);
+    if (firebaseUser != null) {
+      // Check guest_mode flag asynchronously.
+      try {
+        final db = _database;
+        if (db.isInitialized && await _isGuestMode()) {
+          return AuthUser(
+            uid: firebaseUser.uid,
+            provider: AuthProvider.anonymous,
+            displayName: 'Guest',
+            email: firebaseUser.email,
+            photoUrl: firebaseUser.photoURL,
+            hasCloudIdentity: true,
+          );
+        }
+      } catch (_) {}
+      return _mapUser(firebaseUser);
+    }
     return _getLocalGuest();
+  }
+
+  /// Checks if guest_mode flag is set.
+  Future<bool> _isGuestMode() async {
+    try {
+      final db = _database;
+      if (!db.isInitialized) return false;
+      return db.settings.get('guest_mode') == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Returns the persisted local guest, or `null` if none exists.
   Future<AuthUser?> _getLocalGuest() async {
     try {
-      final db = OfflineCacheDatabase.instance;
+      final db = _database;
       if (!db.isInitialized) return null;
       final uid = db.settings.get('local_guest_uid') as String?;
       if (uid == null) return null;
-      return AuthUser(uid: uid, provider: AuthProvider.anonymous, displayName: 'Guest');
+      return AuthUser(
+        uid: uid,
+        provider: AuthProvider.anonymous,
+        displayName: 'Guest',
+      );
     } catch (_) {
       return null;
     }
@@ -88,7 +164,7 @@ class FirebaseAuthService implements AuthenticationService {
   /// Checks if a local guest UID exists in settings.
   bool _hasLocalGuest() {
     try {
-      final db = OfflineCacheDatabase.instance;
+      final db = _database;
       if (!db.isInitialized) return false;
       return db.settings.get('local_guest_uid') != null;
     } catch (_) {
@@ -96,33 +172,110 @@ class FirebaseAuthService implements AuthenticationService {
     }
   }
 
+  String? _localGuestUid() {
+    final db = _database;
+    if (!db.isInitialized) return null;
+    return db.settings.get('local_guest_uid') as String?;
+  }
+
   // ── Anonymous authentication ────────────────────────────────────────
 
   @override
-  Future<Result<AuthUser>> signInAnonymously() async {
-    // Try Firebase first.
+  Future<Result<AuthUser>> signInAnonymously() {
+    final inFlight = _anonymousSignInInFlight;
+    if (inFlight != null) return inFlight;
+
+    User? currentUser;
     try {
-      final credentials = await _auth.signInAnonymously();
-      return Success(_mapUser(credentials.user!));
+      currentUser = _auth.currentUser;
+    } on Object catch (error) {
+      debugPrint('Firebase Auth is unavailable for guest sign-in: $error');
+    }
+    if (currentUser != null) {
+      if (currentUser.isAnonymous) {
+        return _markExistingGuestSession(currentUser);
+      }
+      return Future.value(
+        Failure(
+          AuthFailure(
+            'An account is already signed in. Sign out before continuing as a guest.',
+          ),
+        ),
+      );
+    }
+
+    late final Future<Result<AuthUser>> attempt;
+    attempt = _signInAnonymously().whenComplete(() {
+      if (identical(_anonymousSignInInFlight, attempt)) {
+        _anonymousSignInInFlight = null;
+      }
+    });
+    _anonymousSignInInFlight = attempt;
+    return attempt;
+  }
+
+  Future<Result<AuthUser>> _signInAnonymously() async {
+    final UserCredential credentials;
+    try {
+      credentials = await _auth.signInAnonymously();
     } on FirebaseAuthException catch (e) {
       // If anonymous auth is disabled or Firebase isn't configured, fall back
-      // to a local-only anonymous identity so the app remains usable offline.
-      debugPrint('Anonymous sign-in FirebaseAuthException code=${e.code} message=${e.message}; falling back to local guest.');
+      // to a local-only guest because the user explicitly chose guest mode.
+      debugPrint(
+        'Anonymous sign-in FirebaseAuthException code=${e.code} message=${e.message}; falling back to local guest.',
+      );
       return _createLocalGuest();
     } catch (e) {
-      debugPrint('Anonymous sign-in unknown error: $e; falling back to local guest.');
+      debugPrint(
+        'Anonymous sign-in unknown error: $e; falling back to local guest.',
+      );
       return _createLocalGuest();
     }
+
+    try {
+      await _clearGuestSessionMarkers();
+      await _markGuestSessionExplicit();
+      return Success(_mapUser(credentials.user!));
+    } on Object catch (error) {
+      return Failure(
+        AuthFailure('Could not save guest access choice: $error'),
+      );
+    }
+  }
+
+  Future<Result<AuthUser>> _markExistingGuestSession(User user) async {
+    try {
+      await _markGuestSessionExplicit();
+      return Success(_mapUser(user));
+    } on Object catch (error) {
+      return Failure(AuthFailure('Could not save guest access choice: $error'));
+    }
+  }
+
+  Future<void> _markGuestSessionExplicit() async {
+    final db = _database;
+    if (!db.isInitialized) {
+      throw StateError('Local storage is not ready.');
+    }
+    await db.settings.put(SettingsKeys.explicitGuestSession, true);
+  }
+
+  /// Clears persisted guest-mode state when an account is linked or signed out.
+  Future<void> _clearGuestSessionMarkers() async {
+    final db = _database;
+    if (!db.isInitialized) return;
+    await db.settings.delete('guest_mode');
+    await db.settings.delete(SettingsKeys.explicitGuestSession);
   }
 
   /// Creates a purely local anonymous [AuthUser] persisted in Hive.
   ///
   /// Used when Firebase is unavailable (no config / offline / disabled).
-  /// The UID is deterministic per-device so the same guest identity survives
-  /// app restarts. Also registers the device in Firestore for tracking.
+  /// The UID is stable per-device so the same guest identity survives app
+  /// restarts.
   Future<Result<AuthUser>> _createLocalGuest() async {
     try {
-      final db = OfflineCacheDatabase.instance;
+      final db = _database;
       if (!db.isInitialized) {
         // Hive not ready yet — this should not happen in normal flow because
         // splash initializes it first, but guard anyway.
@@ -136,9 +289,7 @@ class FirebaseAuthService implements AuthenticationService {
         uid = _generateLocalUid();
         await db.settings.put(key, uid);
       }
-
-      // Register device in Firestore (best-effort, non-blocking)
-      _registerGuestDevice(uid);
+      await _markGuestSessionExplicit();
 
       final user = AuthUser(
         uid: uid,
@@ -151,86 +302,42 @@ class FirebaseAuthService implements AuthenticationService {
     }
   }
 
-  /// Registers the guest device in Firestore for tracking.
-  ///
-  /// This is a fire-and-forget operation — failures are logged but don't
-  /// block the guest sign-in flow. Uses server timestamps for firstSeen/lastSeen.
-  Future<void> _registerGuestDevice(String deviceId) async {
-    try {
-      final packageInfo = await PackageInfo.fromPlatform();
-      final deviceInfo = await _getDeviceInfo();
-
-      final docRef = FirebaseFirestore.instance.doc('guest_devices/$deviceId');
-      
-      // Check if document exists first
-      final snapshot = await docRef.get();
-      
-      if (snapshot.exists) {
-        // Update lastSeen only
-        await docRef.update({'lastSeen': FieldValue.serverTimestamp()});
-      } else {
-        // Create new document with server timestamps
-        await docRef.set({
-          'firstSeen': FieldValue.serverTimestamp(),
-          'lastSeen': FieldValue.serverTimestamp(),
-          'appVersion': packageInfo.version,
-          'platform': deviceInfo['platform'],
-          'model': deviceInfo['model'],
-        });
-      }
-    } catch (e) {
-      debugPrint('Failed to register guest device in Firestore: $e');
-      // Non-fatal — guest login continues without tracking
-    }
-  }
-
-  /// Gets device platform and model info.
-  Future<Map<String, String?>> _getDeviceInfo() async {
-    try {
-      final deviceInfoPlugin = DeviceInfoPlugin();
-      if (Platform.isAndroid) {
-        final androidInfo = await deviceInfoPlugin.androidInfo;
-        return {
-          'platform': 'android',
-          'model': '${androidInfo.brand} ${androidInfo.model}',
-        };
-      } else if (Platform.isIOS) {
-        final iosInfo = await deviceInfoPlugin.iosInfo;
-        return {
-          'platform': 'ios',
-          'model': '${iosInfo.name} ${iosInfo.model}',
-        };
-      } else if (Platform.isWindows) {
-        return {'platform': 'windows', 'model': 'Windows PC'};
-      } else if (Platform.isMacOS) {
-        return {'platform': 'macos', 'model': 'Mac'};
-      } else if (Platform.isLinux) {
-        return {'platform': 'linux', 'model': 'Linux'};
-      }
-    } catch (e) {
-      debugPrint('Failed to get device info: $e');
-    }
-    return {'platform': null, 'model': null};
-  }
-
   /// Generates a reasonably unique local UID (20-char base36).
-  String _generateLocalUid() => Random().nextInt(1 << 30).toRadixString(36).padLeft(20, '0');
+  String _generateLocalUid() =>
+      Random().nextInt(1 << 30).toRadixString(36).padLeft(20, '0');
 
   // ── Email/password architecture (service ready, UI in Phase 3) ───────
 
   @override
   Future<Result<AuthUser>> signInWithEmail(
     String email,
-    String password,
-  ) async {
+    String password, {
+    bool confirmAccountSwitch = false,
+  }) async {
     try {
+      final currentFirebaseUser = _auth.currentUser;
+      final hasGuestSession =
+          currentFirebaseUser?.isAnonymous == true ||
+          (currentFirebaseUser == null && _localGuestUid() != null);
+      if (hasGuestSession && !confirmAccountSwitch) {
+        return const Failure(
+          AuthFailure(
+            'Confirm the account switch before signing in. Guest scans stay '
+            'separate from the account you choose.',
+          ),
+        );
+      }
+
       final credentials = await _auth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
+      await _clearGuestSessionMarkers();
       return Success(_mapUser(credentials.user!));
     } on FirebaseAuthException catch (e) {
-      debugPrint('Email sign-in FirebaseAuthException code=${e.code} message=${e.message}');
+      debugPrint(
+        'Email sign-in FirebaseAuthException code=${e.code} message=${e.message}',
+      );
       return Failure(AuthFailure(_authErrorMessage(e)));
     } catch (e) {
       debugPrint('Email sign-in unknown error: $e');
@@ -241,25 +348,48 @@ class FirebaseAuthService implements AuthenticationService {
   @override
   Future<Result<AuthUser>> signUpWithEmail(
     String email,
-    String password,
-  ) async {
+    String password, {
+    bool confirmAccountSwitch = false,
+  }) async {
     try {
-      final emailCredential =
-          EmailAuthProvider.credential(email: email.trim(), password: password);
+      final emailCredential = EmailAuthProvider.credential(
+        email: email.trim(),
+        password: password,
+      );
       final currentFirebaseUser = _auth.currentUser;
 
       if (currentFirebaseUser != null && currentFirebaseUser.isAnonymous) {
         try {
-          final userCredentials =
-              await currentFirebaseUser.linkWithCredential(emailCredential);
+          final userCredentials = await currentFirebaseUser.linkWithCredential(
+            emailCredential,
+          );
+          await _clearGuestSessionMarkers();
           return Success(_mapUser(userCredentials.user!));
         } on FirebaseAuthException catch (e) {
-          if (e.code == 'auth/credential-already-in-use') {
-            return await signInWithEmail(email, password);
+          if (e.code == 'credential-already-in-use' ||
+              e.code == 'email-already-in-use') {
+            return const Failure(
+              AuthFailure(
+                'This email already has an account. Choose “Sign in” to '
+                'continue; guest scans stay separate from that account.',
+              ),
+            );
           }
           debugPrint(
-              'Email sign-up FirebaseAuthException code=${e.code} message=${e.message}');
+            'Email sign-up FirebaseAuthException code=${e.code} message=${e.message}',
+          );
           return Failure(AuthFailure(_authErrorMessage(e)));
+        }
+      }
+
+      if (currentFirebaseUser == null && _localGuestUid() != null) {
+        if (!confirmAccountSwitch) {
+          return const Failure(
+            AuthFailure(
+              'Confirm that you want to create an account. Existing guest '
+              'scans will remain separate.',
+            ),
+          );
         }
       }
 
@@ -267,9 +397,21 @@ class FirebaseAuthService implements AuthenticationService {
         email: email.trim(),
         password: password,
       );
+      await _clearGuestSessionMarkers();
       return Success(_mapUser(credentials.user!));
     } on FirebaseAuthException catch (e) {
-      debugPrint('Email sign-up FirebaseAuthException code=${e.code} message=${e.message}');
+      debugPrint(
+        'Email sign-up FirebaseAuthException code=${e.code} message=${e.message}',
+      );
+      if (e.code == 'credential-already-in-use' ||
+          e.code == 'email-already-in-use') {
+        return const Failure(
+          AuthFailure(
+            'This email already has an account. Choose “Sign in” to continue; '
+            'guest scans stay separate from that account.',
+          ),
+        );
+      }
       return Failure(AuthFailure(_authErrorMessage(e)));
     } catch (e) {
       debugPrint('Email sign-up unknown error: $e');
@@ -294,35 +436,68 @@ class FirebaseAuthService implements AuthenticationService {
   }
 
   @override
-  Future<Result<AuthUser>> signInWithGoogle() async {
+  Future<Result<AuthUser>> signInWithGoogle({
+    bool confirmAccountSwitch = false,
+  }) async {
     try {
       await _ensureGoogleInitialized();
 
-      final GoogleSignInAccount googleUser = await _googleSignIn.authenticate();
+      // google_sign_in 7.x: authenticate() throws on failure/cancel.
+      final googleUser = await _googleSignIn.authenticate();
       final credential = GoogleAuthProvider.credential(
+        // v7 exposes only the idToken here.
         idToken: googleUser.authentication.idToken,
       );
 
       final currentFirebaseUser = _auth.currentUser;
       if (currentFirebaseUser != null && currentFirebaseUser.isAnonymous) {
         try {
-          final userCredentials =
-              await currentFirebaseUser.linkWithCredential(credential);
+          final userCredentials = await currentFirebaseUser.linkWithCredential(
+            credential,
+          );
+          await _clearGuestSessionMarkers();
           return Success(_mapUser(userCredentials.user!));
         } on FirebaseAuthException catch (e) {
-          if (e.code == 'auth/credential-already-in-use') {
-            final userCredentials = await _auth.signInWithCredential(credential);
+          if (e.code == 'credential-already-in-use') {
+            if (!confirmAccountSwitch) {
+              return const Failure(
+                AuthFailure(
+                  'This Google account already exists. Confirm the account '
+                  'switch before continuing. Guest scans stay separate.',
+                ),
+              );
+            }
+            final userCredentials = await _auth.signInWithCredential(
+              credential,
+            );
+            await _clearGuestSessionMarkers();
             return Success(_mapUser(userCredentials.user!));
           }
-          debugPrint('FirebaseAuthException code=${e.code} message=${e.message}');
+          debugPrint(
+            'FirebaseAuthException code=${e.code} message=${e.message}',
+          );
           return Failure(AuthFailure(_authErrorMessage(e)));
         }
       }
 
+      final hasLocalGuest =
+          currentFirebaseUser == null && _localGuestUid() != null;
+      if (hasLocalGuest && !confirmAccountSwitch) {
+        return const Failure(
+          AuthFailure(
+            'Confirm the account switch before signing in. Guest scans stay '
+            'separate from the account you choose.',
+          ),
+        );
+      }
+
       final userCredentials = await _auth.signInWithCredential(credential);
+      await _clearGuestSessionMarkers();
       return Success(_mapUser(userCredentials.user!));
     } on GoogleSignInException catch (e) {
-      debugPrint('GoogleSignInException code=${e.code} description=${e.description}');
+      debugPrint(
+        'GoogleSignInException code=${e.code} description=${e.description}',
+      );
       if (e.code == GoogleSignInExceptionCode.canceled) {
         return const Failure(AuthFailure('Google sign-in cancelled'));
       }
@@ -336,26 +511,38 @@ class FirebaseAuthService implements AuthenticationService {
     }
   }
 
-  // ── Sign-out ─────────────────────────────────────────────────────────
+  // ── Sign-out / Switch to Guest ─────────────────────────────────────────
 
   @override
   Future<Result<void>> signOut() async {
     try {
-      // Clear local guest if present.
-      final db = OfflineCacheDatabase.instance;
+      final db = _database;
       if (db.isInitialized) {
-        await db.settings.delete('local_guest_uid');
+        await db.settings.delete('guest_mode');
+        await db.settings.delete(SettingsKeys.explicitGuestSession);
       }
 
       // Sign out of Google first (if a Google session exists) to avoid
-      // dangling OAuth tokens, then sign out of Firebase. Both calls are
-      // safe when no session is active.
-      await _ensureGoogleInitialized();
-      await _googleSignIn.signOut();
+      // dangling OAuth tokens, then sign out of Firebase. Only initialize
+      // Google when the current Firebase user is actually signed in via
+      // Google — otherwise skip to avoid throwing on unconfigured clients.
+      final currentFirebaseUser = _auth.currentUser;
+      final isGoogleUser =
+          currentFirebaseUser != null &&
+          currentFirebaseUser.providerData.any(
+            (p) => p.providerId == 'google.com',
+          );
+      if (isGoogleUser) {
+        await _ensureGoogleInitialized();
+        await _googleSignIn.signOut();
+      }
+
       await _auth.signOut();
       return const Success(null);
     } on FirebaseAuthException catch (e) {
-      debugPrint('Sign-out FirebaseAuthException code=${e.code} message=${e.message}');
+      debugPrint(
+        'Sign-out FirebaseAuthException code=${e.code} message=${e.message}',
+      );
       return Failure(AuthFailure(_authErrorMessage(e)));
     } catch (e) {
       debugPrint('Sign-out unknown error: $e');
@@ -363,10 +550,60 @@ class FirebaseAuthService implements AuthenticationService {
     }
   }
 
+  /// Signs out of Firebase and switches to an independent local-only guest.
+  @override
+  Future<Result<void>> switchToGuest() async {
+    try {
+      final currentFirebaseUser = _auth.currentUser;
+      if (currentFirebaseUser?.isAnonymous == true ||
+          (currentFirebaseUser == null && _localGuestUid() != null)) {
+        return const Failure(AuthFailure('You are already using guest mode.'));
+      }
+
+      final db = _database;
+      if (!db.isInitialized) {
+        return Failure(AuthFailure('Local storage not ready'));
+      }
+
+      const localUidKey = 'local_guest_uid';
+      final existingUid = db.settings.get(localUidKey) as String?;
+      if (existingUid == null || existingUid.isEmpty) {
+        await db.settings.put(localUidKey, _generateLocalUid());
+      }
+      await db.settings.put(SettingsKeys.explicitGuestSession, true);
+
+      // Sign out of Google to clear OAuth tokens (if Google user).
+      final isGoogleUser =
+          currentFirebaseUser != null &&
+          currentFirebaseUser.providerData.any(
+            (p) => p.providerId == 'google.com',
+          );
+      if (isGoogleUser) {
+        await _ensureGoogleInitialized();
+        await _googleSignIn.signOut();
+      }
+
+      await db.settings.delete('guest_mode');
+      await _auth.signOut();
+
+      return const Success(null);
+    } on FirebaseAuthException catch (e) {
+      debugPrint(
+        'Switch to guest FirebaseAuthException code=${e.code} message=${e.message}',
+      );
+      return Failure(AuthFailure(_authErrorMessage(e)));
+    } catch (e) {
+      debugPrint('Switch to guest unknown error: $e');
+      return Failure(AuthFailure('Switch to guest failed: $e'));
+    }
+  }
+
   // ── Mapping helpers ──────────────────────────────────────────────────
 
   AuthUser _mapUser(User user) {
-    final providerIds = user.providerData.map((info) => info.providerId).toSet();
+    final providerIds = user.providerData
+        .map((info) => info.providerId)
+        .toSet();
 
     return AuthUser(
       uid: user.uid,
@@ -376,6 +613,7 @@ class FirebaseAuthService implements AuthenticationService {
       photoUrl: user.photoURL,
       isEmailVerified: user.emailVerified,
       createdAt: user.metadata.creationTime,
+      hasCloudIdentity: true,
     );
   }
 

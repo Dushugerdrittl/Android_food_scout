@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -19,8 +20,11 @@ import '../../theme/app_spacing.dart';
 import '../providers/history_providers.dart';
 import '../providers/product_lookup_providers.dart';
 import '../providers/recent_scans_provider.dart';
-import '../providers/scan_history_sync_service_provider.dart';
+import '../providers/auth_providers.dart';
+import '../providers/streak_provider.dart';
+import '../providers/sync_queue_provider.dart';
 import '../providers/synced_history_providers.dart';
+import '../providers/merged_scan_history_provider.dart';
 import '../utils/health_score_calculator.dart';
 
 /// Scanner tab: live camera preview with a scan-frame overlay and a toolbar
@@ -37,16 +41,29 @@ class ScannerScreen extends ConsumerStatefulWidget {
 }
 
 class _ScannerScreenState extends ConsumerState<ScannerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   StreamSubscription<BarcodeScan>? _scansSub;
   StreamSubscription<ScannerPermissionStatus>? _permissionSub;
   bool _torchOn = false;
   bool _processing = false;
+  bool _scanningStarted = false;
+
+  // --- Viewfinder sweeping laser animation ---
+  late final AnimationController _laserController;
+  late final Animation<double> _laserProgress;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _laserController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..repeat();
+    // Sweep top(0) -> bottom(1) and stop-and-restart smoothly (easeInOut).
+    _laserProgress = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _laserController, curve: Curves.easeInOut),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _startScanning());
   }
 
@@ -64,7 +81,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     super.didChangeDependencies();
     if (!mounted) return;
     final route = ModalRoute.of(context);
-    if (route != null && route.isCurrent) {
+    if (route != null && route.isCurrent && _scanningStarted) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _resumeIfNeeded());
     }
   }
@@ -85,6 +102,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
   }
 
   Future<void> _startScanning() async {
+    if (_scanningStarted) return;
     final service = ref.read(barcodeScannerServiceProvider);
 
     _scansSub ??= service.scans.listen(_onBarcode);
@@ -98,6 +116,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     });
 
     await service.start();
+    _scanningStarted = true;
     if (mounted) setState(() {});
   }
 
@@ -105,23 +124,32 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     if (_processing) return;
     _processing = true;
 
+    // Immediate, lightweight tactile feedback on a successful read.
+    // Debouncing across camera frames is handled by [ScanGate] +
+    // the [_processing] guard above, so this fires once per scan just
+    // before the UI navigates away / pauses the camera.
+    unawaited(HapticFeedback.lightImpact());
+
     try {
       if (!mounted) return;
 
-      final historyController = ref.read(scanHistoryControllerProvider.notifier);
-      final syncService = ref.read(scanHistorySyncServiceProvider);
+      final historyController = ref.read(
+        scanHistoryControllerProvider.notifier,
+      );
+      final ownerUid = ref.read(authStateProvider).valueOrNull?.uid ?? '';
       final lookupFuture = ref.read(productDetailProvider(scan.value).future);
       ref.read(recentScansProvider.notifier).recordScan(scan.value);
       context.push(AppRoutes.productOf(scan.value));
 
       String? name;
+      String? imageUrl;
       SearchStatus searchStatus = SearchStatus.error;
       int scoreValue = 50;
 
       try {
         final product = await lookupFuture;
         name = product.name;
-        searchStatus = SearchStatus.found;
+        imageUrl = product.imageUrl;
         final score = healthScoreCalculator.calculate(
           nutrition: product.nutrition,
           ingredients: product.ingredients,
@@ -134,19 +162,22 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
       final scanToRecord = ScanHistory(
         barcode: scan.value,
         productName: name,
+        image: imageUrl,
         searchStatus: searchStatus,
         scanTime: DateTime.now().toUtc(),
-        healthScore: name != null ? HealthScore(overallScore: scoreValue) : null,
-        userId: '',
+        healthScore: name != null
+            ? HealthScore(overallScore: scoreValue)
+            : null,
+        userId: ownerUid,
       );
 
       await historyController.record(scanToRecord);
-      if (mounted) {
-        await syncService.recordScan(scanToRecord).then((_) {
-          ref.invalidate(authAwareUserChoiceProvider);
-          ref.invalidate(authAwareScanHistoryProvider);
-        });
-      }
+      ref.invalidate(mergedScanHistoryProvider);
+      // Increment streak counter
+      ref.read(streakProvider.notifier).increment();
+      unawaited(ref.read(syncQueueServiceProvider.notifier).syncNow());
+      ref.invalidate(authAwareUserChoiceProvider);
+      ref.invalidate(authAwareScanHistoryProvider);
     } catch (_) {
       // Best-effort: neither an unexpected lookup error nor a failing history
       // write should crash the scan loop.
@@ -158,6 +189,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _laserController.dispose();
     _scansSub?.cancel();
     _permissionSub?.cancel();
     super.dispose();
@@ -181,11 +213,22 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
         children: [
           // Live camera feed.
           service.preview,
-          // Dimmed corners + scan frame.
-          CustomPaint(
-            painter: _ScanFramePainter(
-              overlayColor: scheme.surface.withValues(alpha: 0.45),
-              frameColor: scheme.onSurface,
+          // Dimmed corners + scan frame + sweeping laser line.
+          // Wrapped in a RepaintBoundary so the per-frame laser sweep only
+          // recomposites this overlay layer, never the live camera feed below.
+          RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _laserProgress,
+              builder: (context, _) {
+                return CustomPaint(
+                  painter: _ScanFramePainter(
+                    overlayColor: scheme.surface.withValues(alpha: 0.45),
+                    frameColor: scheme.onSurface,
+                    laserColor: scheme.onSurface.withValues(alpha: 0.9),
+                    sweepProgress: _laserProgress.value,
+                  ),
+                );
+              },
             ),
           ),
           // Top status hint.
@@ -362,15 +405,20 @@ class _PermissionDeniedView extends StatelessWidget {
   }
 }
 
-/// Draws the four dimmed edges and the highlighted scan frame.
+/// Draws the four dimmed edges, the highlighted scan frame and an animated
+/// vertical laser line that sweeps top-to-bottom to signal an active scan.
 class _ScanFramePainter extends CustomPainter {
   const _ScanFramePainter({
     required this.overlayColor,
     required this.frameColor,
+    this.laserColor,
+    this.sweepProgress = 0.0,
   });
 
   final Color overlayColor;
   final Color frameColor;
+  final Color? laserColor;
+  final double sweepProgress; // 0.0 (top) .. 1.0 (bottom)
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -408,8 +456,45 @@ class _ScanFramePainter extends CustomPainter {
       ..lineTo(frame.left, frame.bottom)
       ..lineTo(frame.left, frame.bottom - corner);
     canvas.drawPath(path, cornerPaint);
+
+    // Vertical sweeping laser line within the scan frame.
+    final laser = laserColor;
+    if (laser != null) {
+      final laserY = frame.top + frame.height * sweepProgress;
+      final laserPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            laser.withValues(alpha: 0.0),
+            laser,
+            laser.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromLTWH(frame.left, laserY, frame.width, 2));
+
+      // The glowing line.
+      canvas.drawRect(
+        Rect.fromLTWH(frame.left, laserY, frame.width, 2),
+        laserPaint,
+      );
+
+      // Soft halo above & below the line for a smoother glow.
+      canvas.drawRect(
+        Rect.fromLTWH(frame.left, laserY - 4, frame.width, 1),
+        Paint()..color = laser.withValues(alpha: 0.35),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(frame.left, laserY + 3, frame.width, 1),
+        Paint()..color = laser.withValues(alpha: 0.35),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _ScanFramePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _ScanFramePainter oldDelegate) {
+    return oldDelegate.sweepProgress != sweepProgress ||
+        oldDelegate.overlayColor != overlayColor ||
+        oldDelegate.frameColor != frameColor ||
+        oldDelegate.laserColor != laserColor;
+  }
 }

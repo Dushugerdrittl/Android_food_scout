@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/result.dart';
 import '../../models/scan_history.dart';
 import '../../services/cache/offline_cache_providers.dart';
+import 'auth_providers.dart';
 
 /// Drives the offline-first scan history: loads the most-recent scans from the
 /// on-device Hive store, records new scans, and clears local history.
@@ -17,10 +18,15 @@ final scanHistoryControllerProvider =
 class ScanHistoryController extends AsyncNotifier<List<ScanHistory>> {
   @override
   Future<List<ScanHistory>> build() async {
-    final result = await ref.watch(scanStoreProvider).recent(limit: 100);
+    final user = ref.watch(authStateProvider).valueOrNull;
+    final result = await ref.watch(scanStoreProvider).recent(
+      limit: 100,
+      ownerUid: user?.uid ?? '',
+      includeUnowned: user?.hasCloudIdentity != true,
+    );
     return switch (result) {
       Success(:final value) => value,
-      Failure() => const <ScanHistory>[],
+      Failure(:final error) => throw error,
     };
   }
 

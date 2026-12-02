@@ -13,6 +13,7 @@ class AuthUser {
     this.photoUrl,
     this.isEmailVerified = false,
     this.createdAt,
+    this.hasCloudIdentity = false,
   });
 
   /// Firebase Auth UID (stable across sessions).
@@ -35,6 +36,12 @@ class AuthUser {
 
   /// Account creation timestamp, when known.
   final DateTime? createdAt;
+
+  /// Whether this session is backed by a Firebase Auth UID.
+  ///
+  /// Anonymous Firebase sessions remain cloud-backed even though
+  /// [isAnonymous] is true; local-only guests do not.
+  final bool hasCloudIdentity;
 
   /// True for guest sessions that can be upgraded to a real account.
   bool get isAnonymous => provider == AuthProvider.anonymous;

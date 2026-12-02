@@ -8,4 +8,13 @@ abstract final class AppStrings {
   static const String retry = 'Retry';
   static const String addScan = 'Scan a barcode to begin';
   static const String preparing = 'Preparing your pantry…';
+  static const String somethingWentWrong = 'Something went wrong';
+  static const String errorFallbackSubtitle =
+      'This screen ran into an unexpected error. You can go back and keep using Scout.';
+
+  /// Licences & attributions — source data and licence texts.
+  static const String openFoodFactsUrl = 'https://world.openfoodfacts.org';
+  static const String openFoodFactsDataUrl = 'https://world.openfoodfacts.org/data';
+  static const String odbLicenseUrl = 'http://opendatacommons.org/licenses/odbl/1-0/';
+  static const String ccBySaUrl = 'https://creativecommons.org/licenses/by-sa/3.0/';
 }

@@ -25,7 +25,9 @@ class OfflineCacheDatabase {
   bool _initialized = false;
   late final Box _products;
   late final Box _scans;
+  late final Box _favorites;
   late final Box _settings;
+  late final Box _userChoices;
 
   /// Whether [initialize] has completed on this isolate.
   bool get isInitialized => _initialized;
@@ -35,6 +37,12 @@ class OfflineCacheDatabase {
 
   /// Scans box — scan key → `ScanHistory` JSON map + sync flag.
   Box get scans => _scans;
+
+  /// Favorites box — barcode → `true` (saved-for-later products).
+  Box get favorites => _favorites;
+
+  /// User choices box — choice ID → `UserChoice` JSON map.
+  Box get userChoices => _userChoices;
 
   /// Settings box — key → JSON map.
   Box get settings => _settings;
@@ -46,11 +54,15 @@ class OfflineCacheDatabase {
     final opened = await Future.wait([
       Hive.openBox(HiveBoxes.products),
       Hive.openBox(HiveBoxes.scans),
+      Hive.openBox(HiveBoxes.favorites),
       Hive.openBox(HiveBoxes.settings),
+      Hive.openBox(HiveBoxes.userChoices),
     ]);
     _products = opened[0];
     _scans = opened[1];
-    _settings = opened[2];
+    _favorites = opened[2];
+    _settings = opened[3];
+    _userChoices = opened[4];
     _initialized = true;
   }
 }

@@ -6,6 +6,9 @@ import 'offline_cache_database.dart';
 import 'product_cache_policy.dart';
 import 'product_cache_providers.dart';
 import 'scan_store.dart';
+import 'user_choice_store.dart';
+
+/// The app's shared offline-cache database.
 
 /// The app's shared offline-cache database.
 ///
@@ -26,6 +29,16 @@ final scansStoreProvider = Provider<KeyValueStore<Map<String, dynamic>>>(
   (ref) => HiveKeyValueStore(ref.watch(offlineCacheDatabaseProvider).scans),
 );
 
+/// Favorites box (barcode → `true`).
+final favoritesStoreProvider = Provider<KeyValueStore<Map<String, dynamic>>>(
+  (ref) => HiveKeyValueStore(ref.watch(offlineCacheDatabaseProvider).favorites),
+);
+
+/// User choices box (choice ID → `UserChoice` JSON map).
+final userChoicesStoreProvider = Provider<KeyValueStore<Map<String, dynamic>>>(
+  (ref) => HiveKeyValueStore(ref.watch(offlineCacheDatabaseProvider).userChoices),
+);
+
 /// Settings box (key → JSON map).
 final settingsStoreProvider = Provider<KeyValueStore<Map<String, dynamic>>>(
   (ref) => HiveKeyValueStore(ref.watch(offlineCacheDatabaseProvider).settings),
@@ -38,6 +51,11 @@ final localProductCacheRepositoryProvider =
     store: ref.watch(productsStoreProvider),
     policy: ref.watch(productCachePolicyProvider),
   );
+});
+
+/// Offline-first user-choice store (outbox pattern for cloud sync).
+final userChoiceStoreProvider = Provider<UserChoiceStore>((ref) {
+  return HiveUserChoiceStore(store: ref.watch(userChoicesStoreProvider));
 });
 
 /// Offline-first scan-history store (outbox pattern for cloud sync).

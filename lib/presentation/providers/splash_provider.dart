@@ -1,44 +1,33 @@
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../services/cache/offline_cache_database.dart';
-import '../../services/firebase/firebase_auth_service.dart';
+import '../providers/app_sync_initializer_provider.dart';
 import '../providers/sync_queue_provider.dart';
-import 'app_sync_initializer_provider.dart';
+import '../providers/theme_mode_provider.dart';
 
 /// Lifecycle phases for the splash screen's bootstrap.
 enum SplashPhase { booting, done, failed }
 
 /// Minimum time the brand is visible before the splash hands off.
-const Duration _minBrandHold = Duration(milliseconds: 1600);
+const Duration _minBrandHold = Duration(milliseconds: 700);
+
+final splashStorageInitializationProvider = Provider<Future<void> Function()>(
+  (ref) => OfflineCacheDatabase.instance.initialize,
+);
 
 /// Injectable bootstrap work for the splash screen.
 ///
-/// The production default opens the offline-cache Hive boxes while enforcing
-/// a minimum brand-hold; tests override this with a no-op/immediate closure.
+/// The production default opens Hive and holds the brand only for its entrance
+/// animation. Authentication starts only after the user makes a choice.
 final splashBootstrapProvider = Provider<Future<void> Function()>((ref) {
-  return _defaultSplashBootstrap;
+  return () async {
+    await ref.read(splashStorageInitializationProvider)();
+    ref.invalidate(themeModeProvider);
+    await Future<void>.delayed(_minBrandHold);
+  };
 });
-
-Future<void> _defaultSplashBootstrap() async {
-  await Future.wait([
-    OfflineCacheDatabase.instance.initialize(),
-    _ensureAnonymousSignIn(),
-    Future<void>.delayed(_minBrandHold),
-  ]);
-}
-
-Future<void> _ensureAnonymousSignIn() async {
-  try {
-    final auth = FirebaseAuth.instance;
-    if (auth.currentUser == null) {
-      await FirebaseAuthService().signInAnonymously();
-    }
-  } catch (e) {
-    debugPrint('Auto anonymous sign-in failed: $e');
-  }
-}
 
 /// Drives the splash bootstrap state machine.
 ///

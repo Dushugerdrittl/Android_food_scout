@@ -2,7 +2,7 @@ name: scout_analysis
 description: "Scout Analysis — Scan packaged food barcodes, analyze ingredients, and find healthier alternatives for Indian users."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.2
@@ -35,24 +35,20 @@ dependencies:
   hive_flutter: ^1.1.0              # Flutter bindings (path provider integration)
   path_provider: ^2.1.6             # App documents directory for Hive files
 
-  # ── Device & App Info ───────────────────────────────
-  package_info_plus: ^8.3.0         # App version/build info
-  device_info_plus: ^11.3.3         # Device model/platform info
-
   # ── Barcode Scanning ────────────────────────────────
-  mobile_scanner: ^7.4.0            # Camera barcode detection (ML Kit-backed)
+  mobile_scanner: ^7.5.0            # Camera barcode detection (ML Kit-backed)
 
   # ── Image Picker ────────────────────────────────────
   image_picker: ^1.1.2              # Camera/gallery image selection
 
   # ── Google ML Kit OCR ───────────────────────────────
-  google_mlkit_text_recognition: ^0.16.0  # On-device ingredient text extraction
+  google_mlkit_text_recognition: ^1.0.3   # On-device ingredient text extraction
 
   # ── Firebase ────────────────────────────────────────
-  firebase_core: ^4.12.1            # Bootstrap for all Firebase services
-  firebase_crashlytics: ^5.2.6      # Crash + non-fatal error reporting
-  firebase_analytics: ^12.4.5       # Event/user-property analytics
-  firebase_auth: ^6.5.7             # Authentication (anonymous/email/Google)
+  firebase_core: ^5.2.0             # Bootstrap for all Firebase services
+  firebase_crashlytics: ^6.1.0      # Crash + non-fatal error reporting
+  firebase_analytics: ^13.1.0       # Event/user-property analytics
+  firebase_auth: ^7.1.0             # Authentication (anonymous/email/Google)
   google_sign_in: ^7.2.0            # Google OAuth for Firebase sign-in
 
   # ── Utilities ───────────────────────────────────────
@@ -62,13 +58,12 @@ dependencies:
   connectivity_plus: ^7.3.1         # Network state → offline cache fallback
   collection: ^1.19.1               # Safe list/map helpers
 
-  # ── Fonts (Devanagari support) ──────────────────────
-  google_fonts: ^8.2.1              # Runtime font loading (Mukta, Noto Sans Devanagari)
-  cloud_firestore: ^6.8.0
-  firebase_storage: ^13.4.6
-  firebase_remote_config: ^6.5.6
-  firebase_app_check: ^0.4.6
-  app_settings: ^8.0.3
+  cloud_firestore: ^7.2.0
+  firebase_storage: ^14.1.0
+  firebase_remote_config: ^7.1.0
+  firebase_app_check: ^0.5.2
+  app_settings: ^9.1.0
+  cloud_functions: ^7.1.0
 
 dev_dependencies:
   flutter_test:
@@ -92,6 +87,20 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/env/.env
+
+  # Mukta is bundled for offline Latin and Devanagari typography.
+  fonts:
+    - family: Mukta
+      fonts:
+        - asset: assets/fonts/Mukta-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Mukta-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Mukta-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Mukta-Bold.ttf
+          weight: 700
 
 # App launcher icon — generated from assets/images/app_icon.png.
 # 1. Replace app_icon.png with your 1024×1024 PNG export from Figma.

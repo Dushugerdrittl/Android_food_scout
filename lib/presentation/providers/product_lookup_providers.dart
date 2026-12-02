@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/result.dart';
+import '../../models/health_score.dart';
 import '../../models/product.dart';
 import '../../services/product_lookup/product_lookup_providers.dart';
+import '../utils/health_score_calculator.dart';
 
 /// Resolves a product by barcode through the offline-first pipeline
 /// (device cache → Firestore → provider chain).
@@ -19,6 +21,16 @@ final productDetailProvider = FutureProvider.autoDispose
         Failure(:final error) => throw error,
       };
     });
+
+/// Computes the health score for a product — memoized by [barcode] so
+/// recalculations only happen when the product data changes.
+final healthScoreProvider = Provider.autoDispose.family<HealthScore, String>((ref, barcode) {
+  final productAsync = ref.watch(productDetailProvider(barcode));
+  return productAsync.whenData((product) => healthScoreCalculator.calculate(
+    nutrition: product.nutrition,
+    ingredients: product.ingredients,
+  )).requireValue;
+});
 
 /// Text search against the offline-first pipeline: on-device cache first,
 /// then the provider chain. Cached matches make search work fully offline.

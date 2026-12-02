@@ -23,30 +23,43 @@ abstract interface class AuthenticationService {
   /// Signs in as an anonymous (guest) user.
   ///
   /// Anonymous sessions can be upgraded to email/Google later (link flow),
-  /// preserving scan history attached to the guest UID.
+  /// preserving scan history attached to the guest UID. Returns a failure
+  /// rather than replacing an already signed-in account.
   Future<Result<AuthUser>> signInAnonymously();
 
   /// Signs out the current user. No-op when already signed out.
   Future<Result<void>> signOut();
 
+  /// Signs out of Firebase and switches to a separate local-only guest.
+  ///
+  /// Existing account data remains associated with that Firebase UID.
+  Future<Result<void>> switchToGuest();
+
   // ── Prepared architectures (service layer ready; UI in Phase 3) ─────
 
   /// Signs in with email + password.
+  ///
+  /// When replacing an anonymous session, [confirmAccountSwitch] must be true
+  /// after the user has been warned that guest history will not be merged.
   Future<Result<AuthUser>> signInWithEmail(
     String email,
-    String password,
-  );
+    String password, {
+    bool confirmAccountSwitch = false,
+  });
 
   /// Creates a new email + password account and signs in.
   Future<Result<AuthUser>> signUpWithEmail(
     String email,
-    String password,
-  );
+    String password, {
+    bool confirmAccountSwitch = false,
+  });
 
   /// Signs in with Google OAuth.
   ///
   /// Requires the Android OAuth client ID to be configured in
   /// `google-services.json` / the Google Cloud console. Returns
   /// [Failure] when the user cancels the consent sheet.
-  Future<Result<AuthUser>> signInWithGoogle();
+  Future<Result<AuthUser>> signInWithGoogle({
+    bool confirmAccountSwitch = false,
+  });
 }

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:scout_analysis/core/errors/failure.dart';
+import 'package:scout_analysis/core/utils/result.dart';
+import 'package:scout_analysis/domain/entities/auth_user.dart';
+import 'package:scout_analysis/domain/repositories/authentication_service.dart';
 import 'package:scout_analysis/models/health_score.dart';
 import 'package:scout_analysis/models/ingredient.dart';
 import 'package:scout_analysis/models/nutrition.dart';
@@ -11,13 +14,19 @@ import 'package:scout_analysis/models/product.dart';
 import 'package:scout_analysis/models/scan_history.dart';
 import 'package:scout_analysis/presentation/providers/history_providers.dart';
 import 'package:scout_analysis/presentation/providers/product_lookup_providers.dart';
+import 'package:scout_analysis/presentation/providers/favorites_provider.dart';
+import 'package:scout_analysis/presentation/providers/auth_providers.dart';
 import 'package:scout_analysis/presentation/screens/history_screen.dart';
 import 'package:scout_analysis/presentation/screens/manual_entry_screen.dart';
 import 'package:scout_analysis/presentation/screens/onboarding_screen.dart';
 import 'package:scout_analysis/presentation/screens/product_detail_screen.dart';
 import 'package:scout_analysis/presentation/widgets/health_score_gauge.dart';
+import 'package:scout_analysis/shared/enums/auth_provider.dart';
 
 const _validEan = '8901058202540';
+
+class _MockAuthenticationService extends Mock
+    implements AuthenticationService {}
 
 final _product = Product(
   barcode: _validEan,
@@ -55,14 +64,20 @@ class _FakeHistoryController extends ScanHistoryController {
 }
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
-
   group('OnboardingScreen', () {
-    Future<void> pumpOnboarding(WidgetTester tester) async {
+    Future<void> pumpOnboarding(
+      WidgetTester tester, {
+      AuthenticationService? authenticationService,
+    }) async {
+      final service = authenticationService ?? _MockAuthenticationService();
+      if (authenticationService == null) {
+        when(() => service.currentUser).thenReturn(null);
+      }
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: OnboardingScreen())),
+        ProviderScope(
+          overrides: [authenticationServiceProvider.overrideWithValue(service)],
+          child: const MaterialApp(home: OnboardingScreen()),
+        ),
       );
       await tester.pumpAndSettle();
     }
@@ -84,6 +99,19 @@ void main() {
       expect(find.text('Make informed choices'), findsOneWidget);
     });
 
+    testWidgets('Skip intro opens auth choices instead of the app', (
+      tester,
+    ) async {
+      await pumpOnboarding(tester);
+
+      await tester.tap(find.text('Skip intro'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Continue as guest'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
+    });
+
     testWidgets('last slide offers the auth actions', (tester) async {
       await pumpOnboarding(tester);
 
@@ -93,8 +121,43 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Continue as guest'), findsOneWidget);
-      expect(find.text('Sign in with Google'), findsOneWidget);
-      expect(find.text('Use email instead'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Sign in with email'), findsOneWidget);
+      expect(find.text('Create account'), findsOneWidget);
+    });
+
+    testWidgets('signed-in user can continue or sign out before guest mode', (
+      tester,
+    ) async {
+      final service = _MockAuthenticationService();
+      AuthUser? currentUser = const AuthUser(
+        uid: 'account-uid',
+        provider: AuthProvider.google,
+        email: 'user@example.com',
+      );
+      when(() => service.currentUser).thenAnswer((_) => currentUser);
+      when(() => service.signOut()).thenAnswer((_) async {
+        currentUser = null;
+        return const Success<void>(null);
+      });
+
+      await pumpOnboarding(tester, authenticationService: service);
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Signed in as user@example.com'), findsOneWidget);
+      expect(find.text('Continue with existing account'), findsOneWidget);
+      expect(find.text('Sign out'), findsOneWidget);
+      expect(find.text('Continue as guest'), findsNothing);
+
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Continue as guest'), findsOneWidget);
+      expect(find.text('Continue with existing account'), findsNothing);
+      verify(() => service.signOut()).called(1);
     });
   });
 
@@ -106,6 +169,7 @@ void main() {
             productDetailProvider.overrideWith(
               (ref, barcode) async => _product,
             ),
+            isFavoriteProvider.overrideWith((ref, barcode) => false),
           ],
           child: const MaterialApp(
             home: ProductDetailScreen(barcode: _validEan),
@@ -131,6 +195,7 @@ void main() {
             productDetailProvider.overrideWith(
               (ref, barcode) async => throw const NotFoundFailure('not found'),
             ),
+            isFavoriteProvider.overrideWith((ref, barcode) => false),
           ],
           child: const MaterialApp(
             home: ProductDetailScreen(barcode: _validEan),
@@ -151,6 +216,7 @@ void main() {
             productDetailProvider.overrideWith(
               (ref, barcode) async => throw const NetworkFailure('offline'),
             ),
+            isFavoriteProvider.overrideWith((ref, barcode) => false),
           ],
           child: const MaterialApp(
             home: ProductDetailScreen(barcode: _validEan),

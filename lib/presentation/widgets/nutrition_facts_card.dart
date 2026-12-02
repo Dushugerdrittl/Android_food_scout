@@ -4,6 +4,10 @@ import '../../models/nutrition.dart';
 import '../../theme/app_spacing.dart';
 
 /// Nutrition-facts panel rendered in a label-style card.
+///
+/// Null nutrient values are shown as 'Not listed' instead of raw dashes,
+/// and rows for which the value is unknown are hidden entirely when all
+/// values are null (gracefully degrading to an inline message).
 class NutritionFactsCard extends StatelessWidget {
   const NutritionFactsCard({super.key, required this.nutrition});
 
@@ -11,7 +15,8 @@ class NutritionFactsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final rows = _NutrientData.listFor(nutrition);
+    final allNull = rows.every((r) => r.value == null);
 
     return Card(
       child: Padding(
@@ -21,84 +26,68 @@ class NutritionFactsCard extends StatelessWidget {
           children: [
             Text(
               'Nutrition facts',
-              style: textTheme.titleMedium,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             if (nutrition.servingSize != null) ...[
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'per ${nutrition.servingSize!}',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
               ),
             ],
-            const Divider(height: AppSpacing.lg),
-            _NutrientRow(
-              label: 'Energy',
-              value: nutrition.calories,
-              unit: 'kcal',
-              bold: true,
-            ),
-            _NutrientRow(
-              label: 'Protein',
-              value: nutrition.protein,
-              unit: 'g',
-            ),
-            _NutrientRow(
-              label: 'Total fat',
-              value: nutrition.fat,
-              unit: 'g',
-            ),
-            _NutrientRow(
-              label: 'Saturated fat',
-              value: nutrition.saturatedFat,
-              unit: 'g',
-            ),
-            _NutrientRow(
-              label: 'Carbohydrates',
-              value: nutrition.carbohydrates,
-              unit: 'g',
-            ),
-            _NutrientRow(
-              label: 'Sugar',
-              value: nutrition.sugar,
-              unit: 'g',
-            ),
-            _NutrientRow(
-              label: 'Fibre',
-              value: nutrition.fiber,
-              unit: 'g',
-            ),
-            _NutrientRow(
-              label: 'Sodium',
-              value: nutrition.sodium,
-              unit: 'mg',
-            ),
-            if (_allUnknown) ...[
-              const Divider(height: AppSpacing.lg),
+            if (allNull) ...[
+              const SizedBox(height: AppSpacing.sm),
               Text(
                 'No nutrition data reported for this product.',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
               ),
+            ] else ...[
+              const SizedBox(height: AppSpacing.xs),
+              const Divider(height: AppSpacing.lg),
+              for (final row in rows)
+                _NutrientRow(
+                  label: row.label,
+                  value: row.value,
+                  unit: row.unit,
+                  bold: row.bold,
+                ),
             ],
           ],
         ),
       ),
     );
   }
+}
 
-  bool get _allUnknown =>
-      nutrition.calories == null &&
-      nutrition.protein == null &&
-      nutrition.fat == null &&
-      nutrition.saturatedFat == null &&
-      nutrition.carbohydrates == null &&
-      nutrition.sugar == null &&
-      nutrition.fiber == null &&
-      nutrition.sodium == null;
+/// Lightweight data holder for a single nutrient row.
+class _NutrientData {
+  _NutrientData({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.bold,
+  });
+
+  final String label;
+  final double? value;
+  final String unit;
+  final bool bold;
+
+  static List<_NutrientData> listFor(Nutrition n) => [
+        _NutrientData(label: 'Energy', value: n.calories, unit: 'kcal', bold: true),
+        _NutrientData(label: 'Protein', value: n.protein, unit: 'g', bold: false),
+        _NutrientData(label: 'Total fat', value: n.fat, unit: 'g', bold: false),
+        _NutrientData(label: 'Saturated fat', value: n.saturatedFat, unit: 'g', bold: false),
+        _NutrientData(label: 'Carbohydrates', value: n.carbohydrates, unit: 'g', bold: false),
+        _NutrientData(label: 'Sugar', value: n.sugar, unit: 'g', bold: false),
+        _NutrientData(label: 'Fibre', value: n.fiber, unit: 'g', bold: false),
+        _NutrientData(label: 'Sodium', value: n.sodium, unit: 'mg', bold: false),
+      ];
 }
 
 class _NutrientRow extends StatelessWidget {
@@ -117,15 +106,17 @@ class _NutrientRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final style = bold
-        ? textTheme.titleMedium
-        : textTheme.bodyMedium;
+    final style = bold ? textTheme.titleMedium : textTheme.bodyMedium;
 
-    final valueText = value == null
-        ? '—'
+    final display = value == null
+        ? 'Not listed'
         : value == value!.roundToDouble()
             ? '${value!.round()}'
             : value!.toStringAsFixed(1);
+
+    final valueColor = value == null
+        ? Theme.of(context).colorScheme.onSurfaceVariant
+        : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -133,7 +124,10 @@ class _NutrientRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: style),
-          Text('$valueText $unit', style: style),
+          Text(
+            '$display $unit',
+            style: style?.copyWith(color: valueColor),
+          ),
         ],
       ),
     );

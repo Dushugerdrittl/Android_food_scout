@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/routes/app_router.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
+import '../providers/auth_providers.dart';
 import '../providers/onboarding_providers.dart';
 import '../widgets/auth_sheet.dart';
 
@@ -52,8 +53,8 @@ const _slides = [
 
 /// Onboarding flow: feature carousel + authentication (guest / Google / email).
 ///
-/// Authentication is optional — "Continue as guest" and "Skip" both enter the
-/// app immediately. Sign-in failures are shown inline and never block entry.
+/// Authentication is required to enter the app. "Skip intro" advances to the
+/// guest and account choices without bypassing authentication.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -78,15 +79,51 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
-  void _skip() {
-    ref.read(onboardingControllerProvider.notifier).skipOnboarding();
+  bool _hasGuestAccount() {
+    final user = ref.read(currentUserProvider);
+    return user?.isAnonymous == true;
+  }
+
+  Future<void> _openEmailAuth({
+    required bool initialIsSignUp,
+    required OnboardingController controller,
+  }) {
+    final confirmAccountSwitch = _hasGuestAccount();
+    return showEmailAuthSheet(
+      context,
+      initialIsSignUp: initialIsSignUp,
+      onSubmit: (email, password, {isSignUp = false}) => controller.submitEmail(
+        email,
+        password,
+        isSignUp: isSignUp,
+        confirmAccountSwitch: confirmAccountSwitch,
+      ),
+    );
+  }
+
+  void _skipIntro() {
+    _pageController.animateToPage(
+      OnboardingController.totalPages - 1,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  void _continueWithExistingAccount() {
+    ref
+        .read(onboardingControllerProvider.notifier)
+        .continueWithExistingAccount();
     if (mounted) context.go(AppRoutes.home);
   }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(onboardingControllerProvider);
     final controller = ref.read(onboardingControllerProvider.notifier);
+    final currentUser = ref.watch(currentUserProvider);
     final isLastPage = state.page == OnboardingController.totalPages - 1;
+    final hasAuthenticatedAccount =
+        currentUser != null && !currentUser.isAnonymous;
 
     return Scaffold(
       body: Stack(
@@ -112,13 +149,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   alignment: Alignment.centerRight,
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.md),
-                    child: TextButton(
-                      onPressed: state.busy == AuthBusyAction.none ? _skip : null,
-                      child: const Text(
-                        'Skip',
-                        style: TextStyle(color: Colors.white70),
+                    child: isLastPage
+                        ? const SizedBox(height: 48)
+                        : TextButton(
+                            onPressed: state.busy == AuthBusyAction.none
+                                ? _skipIntro
+                                : null,
+                            child: const Text(
+                              'Skip intro',
+                              style: TextStyle(color: Colors.white70),
+                            ),
                       ),
-                    ),
                   ),
                 ),
                 Expanded(
@@ -128,10 +169,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     onPageChanged: controller.setPage,
                     itemBuilder: (context, index) {
                       final slide = _slides[index];
-                      return SingleChildScrollView(
-                        // Never conflicts with the PageView swipe; purely a
-                        // layout safety net for short screens / large text.
-                        physics: const NeverScrollableScrollPhysics(),
+                      return Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.xl,
                         ),
@@ -139,8 +177,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Container(
-                              width: 128,
-                              height: 128,
+                              width: 112,
+                              height: 112,
                               decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(
@@ -156,13 +194,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 color: Colors.white,
                               ),
                             ),
-                            const SizedBox(height: AppSpacing.xl),
+                            const SizedBox(height: AppSpacing.lg),
                             Text(
                               slide.title,
                               textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineMedium
+                              style: Theme.of(context).textTheme.headlineMedium
                                   ?.copyWith(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w700,
@@ -172,9 +208,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             Text(
                               slide.subtitle,
                               textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyLarge
+                              style: Theme.of(context).textTheme.bodyLarge
                                   ?.copyWith(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w400,
@@ -187,10 +221,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                 ),
 
-                _DotsIndicator(
-                  currentPage: state.page,
-                  total: _slides.length,
-                ),
+                _DotsIndicator(currentPage: state.page, total: _slides.length),
                 const SizedBox(height: AppSpacing.md),
                 if (state.error != null)
                   Padding(
@@ -209,24 +240,33 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 _BottomActions(
                   isLastPage: isLastPage,
                   busy: state.busy,
+                  hasAuthenticatedAccount: hasAuthenticatedAccount,
+                  accountLabel: currentUser?.displayName ?? currentUser?.email,
                   onNext: () {
                     _pageController.nextPage(
                       duration: const Duration(milliseconds: 300),
                       curve: Curves.easeInOut,
                     );
                   },
+                  onContinue: _continueWithExistingAccount,
                   onGuest: () => _authenticate(controller.continueAsGuest),
-                  onGoogle: () => _authenticate(controller.signInWithGoogle),
-                  onEmail: () => showEmailAuthSheet(
-                    context,
-                    onSubmit: (email, password, {isSignUp = false}) =>
-                        controller.submitEmail(
-                      email,
-                      password,
-                      isSignUp: isSignUp,
-                    ),
+                  onGoogle: () async {
+                    final confirmAccountSwitch = _hasGuestAccount();
+                    await _authenticate(
+                      () => controller.signInWithGoogle(
+                        confirmAccountSwitch: confirmAccountSwitch,
+                      ),
+                    );
+                  },
+                  onSignOut: () => controller.signOut(),
+                  onEmailSignIn: () => _openEmailAuth(
+                    initialIsSignUp: false,
+                    controller: controller,
                   ),
-                  onSkip: _skip,
+                  onEmailSignUp: () => _openEmailAuth(
+                    initialIsSignUp: true,
+                    controller: controller,
+                  ),
                 ),
               ],
             ),
@@ -255,9 +295,7 @@ class _DotsIndicator extends StatelessWidget {
           width: active ? 24 : 8,
           height: 8,
           decoration: BoxDecoration(
-            color: active
-                ? Colors.white
-                : Colors.white.withValues(alpha: 0.35),
+            color: active ? Colors.white : Colors.white.withValues(alpha: 0.35),
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
           ),
         );
@@ -266,25 +304,32 @@ class _DotsIndicator extends StatelessWidget {
   }
 }
 
-
 class _BottomActions extends StatelessWidget {
   const _BottomActions({
     required this.isLastPage,
     required this.busy,
+    required this.hasAuthenticatedAccount,
+    required this.accountLabel,
     required this.onNext,
+    required this.onContinue,
     required this.onGuest,
     required this.onGoogle,
-    required this.onEmail,
-    required this.onSkip,
+    required this.onSignOut,
+    required this.onEmailSignIn,
+    required this.onEmailSignUp,
   });
 
   final bool isLastPage;
   final AuthBusyAction busy;
+  final bool hasAuthenticatedAccount;
+  final String? accountLabel;
   final VoidCallback onNext;
+  final VoidCallback onContinue;
   final VoidCallback onGuest;
   final VoidCallback onGoogle;
-  final VoidCallback onEmail;
-  final VoidCallback onSkip;
+  final VoidCallback onSignOut;
+  final VoidCallback onEmailSignIn;
+  final VoidCallback onEmailSignUp;
 
   @override
   Widget build(BuildContext context) {
@@ -311,9 +356,63 @@ class _BottomActions extends StatelessWidget {
                 child: const Text('Next'),
               ),
             ),
-            TextButton(
-              onPressed: working ? null : onSkip,
-              child: const Text('Skip'),
+          ],
+        ),
+      );
+    }
+
+    if (hasAuthenticatedAccount) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              accountLabel == null
+                  ? 'You are already signed in.'
+                  : 'Signed in as $accountLabel',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: working ? null : onContinue,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.primaryDark,
+                ),
+                icon: const Icon(Icons.account_circle_outlined),
+                label: const Text('Continue with existing account'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: working ? null : onSignOut,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
+                ),
+                icon: busy == AuthBusyAction.signOut
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.logout_rounded),
+                label: const Text('Sign out'),
+              ),
             ),
           ],
         ),
@@ -371,31 +470,40 @@ class _BottomActions extends StatelessWidget {
                       ),
                     )
                   : const Icon(Icons.g_mobiledata_rounded),
-              label: const Text('Sign in with Google'),
+              label: const Text('Continue with Google'),
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          TextButton(
-            onPressed: working ? null : onEmail,
-            child: const Text(
-              'Use email instead',
-              style: TextStyle(color: Colors.white),
-            ),
+          const Text(
+            'Existing account history stays separate.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white70),
           ),
-          TextButton(
-            onPressed: working ? null : onSkip,
-            child: const Text(
-              'Skip for now',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w500,
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: working ? null : onEmailSignIn,
+                  child: const Text(
+                    'Sign in with email',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
               ),
-            ),
+              Expanded(
+                child: TextButton(
+                  onPressed: working ? null : onEmailSignUp,
+                  child: const Text(
+                    'Create account',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 }
-
-
