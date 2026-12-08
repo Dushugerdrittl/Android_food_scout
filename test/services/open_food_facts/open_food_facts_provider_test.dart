@@ -99,6 +99,28 @@ void main() {
       expect(product.updatedAt, DateTime.utc(2023, 11, 14, 22, 13, 20));
     });
 
+    test(
+      'does not use a non-normalized energy value as per-100 g data',
+      () async {
+        final productJson = Map<String, dynamic>.from(
+          _offProduct['product'] as Map,
+        );
+        final nutriments = Map<String, dynamic>.from(
+          productJson['nutriments'] as Map,
+        )..remove('energy-kcal_100g');
+        nutriments['energy-kcal_value'] = 375;
+        productJson['nutriments'] = nutriments;
+
+        final provider = _provider(
+          (options) => _json(200, {'status': 1, 'product': productJson}),
+        );
+        final result = await provider.lookupBarcode('8901058202540');
+
+        expect(result, isA<Success>());
+        expect((result as Success).value.nutrition?.calories, isNull);
+      },
+    );
+
     test('returns NotFoundFailure when OFF status is 0', () async {
       final provider = _provider(
         (options) => _json(200, {'status': 0, 'product': {}}),

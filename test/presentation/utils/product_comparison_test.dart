@@ -6,52 +6,61 @@ import 'package:scout_analysis/presentation/utils/product_comparison.dart';
 
 void main() {
   group('ProductComparison', () {
-    test('correctly identifies the healthier product when one has higher score', () {
-      final healthyProduct = Product(
-        barcode: '111',
-        name: 'Oat Cereal',
-        nutrition: const Nutrition(
-          calories: 350,
-          protein: 10,
-          fat: 5,
-          carbohydrates: 65,
-          sugar: 5,
-          sodium: 200,
-          fiber: 8,
-        ),
-        ingredients: [
-          const Ingredient(id: 'oats', name: 'Whole Oats'),
-          const Ingredient(id: 'honey', name: 'Honey'),
-          const Ingredient(id: 'salt', name: 'Sea Salt'),
-        ],
-      );
+    test(
+      'correctly identifies the healthier product when one has higher score',
+      () {
+        final healthyProduct = Product(
+          barcode: '111',
+          name: 'Oat Cereal',
+          nutrition: const Nutrition(
+            calories: 350,
+            protein: 10,
+            fat: 5,
+            carbohydrates: 65,
+            sugar: 5,
+            sodium: 200,
+            fiber: 8,
+          ),
+          ingredients: [
+            const Ingredient(id: 'oats', name: 'Whole Oats'),
+            const Ingredient(id: 'honey', name: 'Honey'),
+            const Ingredient(id: 'salt', name: 'Sea Salt'),
+          ],
+        );
 
-      final unhealthyProduct = Product(
-        barcode: '222',
-        name: 'Sugar Bombs',
-        nutrition: const Nutrition(
-          calories: 420,
-          protein: 2,
-          fat: 8,
-          carbohydrates: 85,
-          sugar: 45,
-          sodium: 450,
-          fiber: 1,
-        ),
-        ingredients: [
-          const Ingredient(id: 'sugar', name: 'Sugar'),
-          const Ingredient(id: 'corn', name: 'Corn Syrup'),
-          const Ingredient(id: 'salt', name: 'Salt'),
-        ],
-      );
+        final unhealthyProduct = Product(
+          barcode: '222',
+          name: 'Sugar Bombs',
+          nutrition: const Nutrition(
+            calories: 420,
+            protein: 2,
+            fat: 8,
+            carbohydrates: 85,
+            sugar: 45,
+            sodium: 450,
+            fiber: 1,
+          ),
+          ingredients: [
+            const Ingredient(id: 'sugar', name: 'Sugar'),
+            const Ingredient(id: 'corn', name: 'Corn Syrup'),
+            const Ingredient(id: 'salt', name: 'Salt'),
+          ],
+        );
 
-      final result = ProductComparison.compare(healthyProduct, unhealthyProduct);
+        final result = ProductComparison.compare(
+          healthyProduct,
+          unhealthyProduct,
+        );
 
-      expect(result.winner, 'A');
-      expect(result.recommendation, contains('Oat Cereal'));
-      expect(result.recommendation, contains('smarter choice'));
-      expect(result.detailedFindings, isNotEmpty);
-    });
+        expect(result.winner, 'A');
+        expect(result.recommendation, contains('Oat Cereal'));
+        expect(
+          result.recommendation,
+          contains('higher estimated nutrition score'),
+        );
+        expect(result.detailedFindings, isNotEmpty);
+      },
+    );
 
     test('handles products with very similar profiles', () {
       final productA = Product(
@@ -66,9 +75,7 @@ void main() {
           sodium: 5,
           fiber: 3,
         ),
-        ingredients: [
-          const Ingredient(id: 'grain1', name: 'Brown Rice'),
-        ],
+        ingredients: [const Ingredient(id: 'grain1', name: 'Brown Rice')],
       );
 
       final productB = Product(
@@ -83,9 +90,7 @@ void main() {
           sodium: 5,
           fiber: 3,
         ),
-        ingredients: [
-          const Ingredient(id: 'grain2', name: 'Quinoa'),
-        ],
+        ingredients: [const Ingredient(id: 'grain2', name: 'Quinoa')],
       );
 
       final result = ProductComparison.compare(productA, productB);
@@ -108,9 +113,7 @@ void main() {
           sodium: 100,
           fiber: 2,
         ),
-        ingredients: [
-          const Ingredient(id: 'rice', name: 'Rice'),
-        ],
+        ingredients: [const Ingredient(id: 'rice', name: 'Rice')],
       );
 
       final higherCal = Product(
@@ -134,7 +137,61 @@ void main() {
       final result = ProductComparison.compare(lowerCal, higherCal);
 
       expect(result.detailedFindings, isNotEmpty);
-      expect(result.detailedFindings.any((f) => f.contains('calories')), isTrue);
+      expect(
+        result.detailedFindings.any((f) => f.contains('calories')),
+        isTrue,
+      );
+    });
+
+    test(
+      'does not invent a winner when both products lack assessment data',
+      () {
+        final result = ProductComparison.compare(
+          Product(barcode: '777', name: 'Unknown A'),
+          Product(barcode: '888', name: 'Unknown B'),
+        );
+
+        expect(result.scoreA, isNull);
+        expect(result.scoreB, isNull);
+        expect(result.winner, 'tie');
+        expect(result.recommendation, contains('No clear comparison'));
+      },
+    );
+
+    test('includes the user food profile in alternative comparisons', () {
+      final result = ProductComparison.compare(
+        Product(
+          barcode: '901',
+          name: 'Peanut snack',
+          ingredients: const [Ingredient(id: 'peanut', name: 'Peanut flour')],
+          nutrition: const Nutrition(sugar: 10),
+        ),
+        Product(
+          barcode: '902',
+          name: 'Rice snack',
+          ingredients: const [Ingredient(id: 'rice', name: 'Rice')],
+          nutrition: const Nutrition(sugar: 5),
+        ),
+        selectedAllergens: const ['peanut'],
+        nutritionGoals: const ['lowerSugar'],
+      );
+
+      expect(
+        result.detailedFindings.any(
+          (finding) =>
+              finding.contains('Peanut snack') &&
+              finding.contains('possible match for Peanuts'),
+        ),
+        isTrue,
+      );
+      expect(
+        result.detailedFindings.any(
+          (finding) =>
+              finding.contains('Rice snack') &&
+              finding.contains('Sugar: 5 g per 100 g'),
+        ),
+        isTrue,
+      );
     });
   });
 }

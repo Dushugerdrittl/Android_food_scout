@@ -8,9 +8,14 @@ import 'health_score_gauge.dart';
 /// Full health assessment panel: gauge + positives / warnings /
 /// recommendations for a product.
 class HealthAssessmentCard extends StatelessWidget {
-  const HealthAssessmentCard({super.key, required this.score});
+  const HealthAssessmentCard({
+    super.key,
+    required this.score,
+    this.hasNutritionData = true,
+  });
 
   final HealthScore score;
+  final bool hasNutritionData;
 
   @override
   Widget build(BuildContext context) {
@@ -24,9 +29,7 @@ class HealthAssessmentCard extends StatelessWidget {
           children: [
             Text('Health assessment', style: textTheme.titleMedium),
             const SizedBox(height: AppSpacing.lg),
-            Center(
-              child: HealthScoreGauge(score: score.overallScore?.toInt()),
-            ),
+            Center(child: HealthScoreGauge(score: score.overallScore?.toInt())),
             const SizedBox(height: AppSpacing.lg),
             if (score.positives != null && score.positives!.isNotEmpty)
               _FindingsSection(
@@ -50,6 +53,34 @@ class HealthAssessmentCard extends StatelessWidget {
                 title: 'Recommendations',
                 items: score.recommendations!,
               ),
+            const SizedBox(height: AppSpacing.sm),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('How this score works'),
+              childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              children: [
+                Text(
+                  hasNutritionData
+                      ? 'This is a rule-based 0–100 estimate using the '
+                            'reported nutrition per 100 g: sugar, sodium, '
+                            'total and saturated fat, energy, fibre, and '
+                            'protein. Higher means the listed profile scored '
+                            'more favorably under these rules.'
+                      : 'Nutrition facts are missing. Any estimate shown may '
+                            'use ingredient-list length only and should not be '
+                            'compared with a complete nutrition-based score.',
+                  style: textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Product data can be incomplete or outdated. This score is '
+                  'for general information, not medical advice.',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -83,10 +114,7 @@ class _FindingsSection extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: color),
               const SizedBox(width: AppSpacing.xs),
-              Text(
-                title,
-                style: textTheme.labelLarge?.copyWith(color: color),
-              ),
+              Text(title, style: textTheme.labelLarge?.copyWith(color: color)),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
@@ -110,9 +138,7 @@ class _FindingsSection extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(item, style: textTheme.bodyMedium),
-                  ),
+                  Expanded(child: Text(item, style: textTheme.bodyMedium)),
                 ],
               ),
             ),

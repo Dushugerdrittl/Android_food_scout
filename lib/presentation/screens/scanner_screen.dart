@@ -47,10 +47,13 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
   bool _torchOn = false;
   bool _processing = false;
   bool _scanningStarted = false;
+  bool _resumePending = false;
+  bool _resumeInFlight = false;
 
   // --- Viewfinder sweeping laser animation ---
   late final AnimationController _laserController;
   late final Animation<double> _laserProgress;
+  bool? _motionAllowed;
 
   @override
   void initState() {
@@ -59,7 +62,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
     _laserController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat();
+    );
     // Sweep top(0) -> bottom(1) and stop-and-restart smoothly (easeInOut).
     _laserProgress = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _laserController, curve: Curves.easeInOut),
@@ -69,36 +72,80 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || !mounted || _processing) {
-      return;
+    if (!mounted) return;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_resumeIfNeeded());
+    } else {
+      unawaited(_pauseIfNeeded());
     }
-
-    unawaited(_resumeIfNeeded());
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!mounted) return;
-    final route = ModalRoute.of(context);
-    if (route != null && route.isCurrent && _scanningStarted) {
+    final motionAllowed = !MediaQuery.of(context).disableAnimations;
+    if (_motionAllowed != motionAllowed) {
+      _motionAllowed = motionAllowed;
+      if (motionAllowed) {
+        _laserController.repeat();
+      } else {
+        _laserController
+          ..stop()
+          ..value = 0;
+      }
+    }
+
+    if (!_scanningStarted) return;
+    if (_isScannerVisible) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _resumeIfNeeded());
+    } else {
+      unawaited(_pauseIfNeeded());
     }
   }
 
+  bool get _isScannerVisible {
+    final lifecycleState = WidgetsBinding.instance.lifecycleState;
+    if (lifecycleState != null && lifecycleState != AppLifecycleState.resumed) {
+      return false;
+    }
+    if (!TickerMode.valuesOf(context).enabled) return false;
+    final route = ModalRoute.of(context);
+    return route == null || route.isCurrent;
+  }
+
   Future<void> _resumeIfNeeded() async {
-    final service = ref.read(barcodeScannerServiceProvider);
-    if (!mounted || _processing) {
+    if (!mounted || !_isScannerVisible) return;
+    if (_processing || _resumeInFlight) {
+      _resumePending = true;
       return;
     }
 
-    if (service.isPaused) {
-      await service.resume();
-    } else if (service.permissionStatus == ScannerPermissionStatus.authorized) {
-      await service.start();
-    }
+    _resumeInFlight = true;
+    try {
+      final service = ref.read(barcodeScannerServiceProvider);
+      if (service.isPaused) {
+        await service.resume();
+      } else if (service.permissionStatus ==
+          ScannerPermissionStatus.authorized) {
+        await service.start();
+      }
 
-    if (mounted) setState(() {});
+      _resumePending = false;
+      if (mounted) setState(() {});
+    } finally {
+      _resumeInFlight = false;
+      if (_resumePending && !_processing && mounted && _isScannerVisible) {
+        _resumePending = false;
+        unawaited(_resumeIfNeeded());
+      }
+    }
+  }
+
+  Future<void> _pauseIfNeeded() async {
+    if (!mounted || !_scanningStarted) return;
+    final service = ref.read(barcodeScannerServiceProvider);
+    if (!service.isPaused) await service.pause();
   }
 
   Future<void> _startScanning() async {
@@ -121,7 +168,10 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
   }
 
   Future<void> _onBarcode(BarcodeScan scan) async {
-    if (_processing) return;
+    if (_processing) {
+      _resumePending = true;
+      return;
+    }
     _processing = true;
 
     // Immediate, lightweight tactile feedback on a successful read.
@@ -183,6 +233,10 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
       // write should crash the scan loop.
     } finally {
       _processing = false;
+      if (mounted && _isScannerVisible) {
+        _resumePending = false;
+        unawaited(_resumeIfNeeded());
+      }
     }
   }
 

@@ -23,6 +23,7 @@ import '../providers/synced_history_providers.dart';
 import '../providers/sync_queue_provider.dart';
 import '../providers/user_preferences_provider.dart';
 import '../widgets/auth_sheet.dart';
+import '../utils/food_profile_assessment.dart';
 import '../widgets/theme_mode_selector.dart';
 
 /// Profile tab: account status, optional sign-in (guest / Google / email)
@@ -456,6 +457,66 @@ class _SignedInViewState extends ConsumerState<_SignedInView> {
                     await ref
                         .read(userPreferencesProvider.notifier)
                         .setDietaryPreference(preference.name, enabled);
+                    unawaited(
+                      ref.read(syncQueueServiceProvider.notifier).syncNow(),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Card(
+          child: ExpansionTile(
+            leading: Icon(
+              Icons.health_and_safety_rounded,
+              color: scheme.primary,
+            ),
+            title: Text('Food & health profile', style: textTheme.titleMedium),
+            subtitle: Text(
+              user.hasCloudIdentity
+                  ? 'Synced with your signed-in account'
+                  : 'Saved on this device',
+            ),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  0,
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                ),
+                child: Text(
+                  'Use these as reminders, not safety guarantees. Product '
+                  'ingredient data may be incomplete; always check the package '
+                  'label, especially for allergies.',
+                ),
+              ),
+              for (final entry in foodProfileAllergenLabels.entries)
+                CheckboxListTile(
+                  title: Text(entry.value),
+                  value: preferences?.allergens.contains(entry.key) ?? false,
+                  onChanged: (enabled) async {
+                    if (enabled == null) return;
+                    await ref
+                        .read(userPreferencesProvider.notifier)
+                        .setAllergen(entry.key, enabled);
+                    unawaited(
+                      ref.read(syncQueueServiceProvider.notifier).syncNow(),
+                    );
+                  },
+                ),
+              const Divider(),
+              for (final entry in foodProfileNutritionGoalLabels.entries)
+                CheckboxListTile(
+                  title: Text(entry.value),
+                  value:
+                      preferences?.nutritionGoals.contains(entry.key) ?? false,
+                  onChanged: (enabled) async {
+                    if (enabled == null) return;
+                    await ref
+                        .read(userPreferencesProvider.notifier)
+                        .setNutritionGoal(entry.key, enabled);
                     unawaited(
                       ref.read(syncQueueServiceProvider.notifier).syncNow(),
                     );

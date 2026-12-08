@@ -1,4 +1,5 @@
 import '../../models/product.dart';
+import 'food_profile_assessment.dart';
 import 'ingredient_insights.dart';
 import 'health_score_calculator.dart';
 
@@ -9,7 +10,12 @@ import 'health_score_calculator.dart';
 class ProductComparison {
   const ProductComparison._();
 
-  static ProductComparisonResult compare(Product productA, Product productB) {
+  static ProductComparisonResult compare(
+    Product productA,
+    Product productB, {
+    List<String> selectedAllergens = const [],
+    List<String> nutritionGoals = const [],
+  }) {
     final scoreA = healthScoreCalculator.calculate(
       nutrition: productA.nutrition,
       ingredients: productA.ingredients,
@@ -22,16 +28,32 @@ class ProductComparison {
     final insightA = IngredientInsights.analyze(productA.ingredients);
     final insightB = IngredientInsights.analyze(productB.ingredients);
 
-    // Determine winner based on health score and ingredient risk.
-    final scoreAValue = scoreA.overallScore?.toInt() ?? 50;
-    final scoreBValue = scoreB.overallScore?.toInt() ?? 50;
-    final scoreWinner = scoreAValue > scoreBValue ? 'A' : (scoreBValue > scoreAValue ? 'B' : 'tie');
-    final riskWinner = _riskLevelRank(insightA.riskLevel) > _riskLevelRank(insightB.riskLevel) ? 'B' : 'A';
-
-    // Weight: score (60%) + risk (40%).
-    final overallWinner = scoreWinner == riskWinner
-        ? scoreWinner
-        : (scoreWinner == 'tie' ? riskWinner : scoreWinner);
+    final comparableNutrition =
+        productA.nutrition != null && productB.nutrition != null;
+    final scoreAValue = comparableNutrition
+        ? scoreA.overallScore?.toInt()
+        : null;
+    final scoreBValue = comparableNutrition
+        ? scoreB.overallScore?.toInt()
+        : null;
+    final hasIngredientData =
+        productA.ingredients?.isNotEmpty == true &&
+        productB.ingredients?.isNotEmpty == true;
+    final riskWinner = hasIngredientData
+        ? _compareRisk(insightA.riskLevel, insightB.riskLevel)
+        : 'tie';
+    final scoreWinner = scoreAValue == null || scoreBValue == null
+        ? 'tie'
+        : scoreAValue > scoreBValue
+        ? 'A'
+        : scoreBValue > scoreAValue
+        ? 'B'
+        : 'tie';
+    final overallWinner = scoreAValue == null || scoreBValue == null
+        ? 'tie'
+        : scoreWinner == 'tie'
+        ? riskWinner
+        : scoreWinner;
 
     final recommendation = _generateRecommendation(
       productA.name,
@@ -39,8 +61,6 @@ class ProductComparison {
       overallWinner,
       scoreAValue,
       scoreBValue,
-      insightA,
-      insightB,
     );
 
     return ProductComparisonResult(
@@ -52,8 +72,19 @@ class ProductComparison {
       riskLevelB: insightB.riskLevel,
       winner: overallWinner,
       recommendation: recommendation,
-      detailedFindings: _generateFindings(productA, productB, insightA, insightB),
+      detailedFindings: [
+        ..._generateFindings(productA, productB, insightA, insightB),
+        ..._profileFindings(productA, selectedAllergens, nutritionGoals),
+        ..._profileFindings(productB, selectedAllergens, nutritionGoals),
+      ],
     );
+  }
+
+  static String _compareRisk(String riskA, String riskB) {
+    final rankA = _riskLevelRank(riskA);
+    final rankB = _riskLevelRank(riskB);
+    if (rankA == rankB) return 'tie';
+    return rankA > rankB ? 'A' : 'B';
   }
 
   static int _riskLevelRank(String level) {
@@ -69,23 +100,26 @@ class ProductComparison {
     String nameA,
     String nameB,
     String winner,
-    int scoreA,
-    int scoreB,
-    IngredientInsightSummary insightA,
-    IngredientInsightSummary insightB,
+    int? scoreA,
+    int? scoreB,
   ) {
     if (winner == 'A') {
-      final why = scoreA > scoreB
-          ? '$nameA has a better nutritional profile (score: $scoreA vs $scoreB).'
-          : 'Despite similar scores, $nameA has fewer risk ingredients.';
-      return '$nameA is the smarter choice. $why';
+      final why = scoreA != null && scoreB != null && scoreA > scoreB
+          ? '$nameA has the higher estimated nutrition score '
+                '($scoreA vs $scoreB).'
+          : '$nameA has a more favorable ingredient-heuristic category; '
+                'this is not a safety rating.';
+      return '$nameA scores more favorably in this comparison. $why';
     } else if (winner == 'B') {
-      final why = scoreB > scoreA
-          ? '$nameB has a better nutritional profile (score: $scoreB vs $scoreA).'
-          : 'Despite similar scores, $nameB has fewer risk ingredients.';
-      return '$nameB is the smarter choice. $why';
+      final why = scoreA != null && scoreB != null && scoreB > scoreA
+          ? '$nameB has the higher estimated nutrition score '
+                '($scoreB vs $scoreA).'
+          : '$nameB has a more favorable ingredient-heuristic category; '
+                'this is not a safety rating.';
+      return '$nameB scores more favorably in this comparison. $why';
     } else {
-      return 'Both products are roughly equal. Choose based on taste and availability.';
+      return 'No clear comparison is available from the reported data. '
+          'Check both package labels and compare the values that are listed.';
     }
   }
 
@@ -101,29 +135,133 @@ class ProductComparison {
     if (productA.nutrition != null && productB.nutrition != null) {
       final nutA = productA.nutrition!;
       final nutB = productB.nutrition!;
-      final calA = nutA.calories ?? 0;
-      final calB = nutB.calories ?? 0;
-      if (calA > 0 && calB > 0 && calA < calB) {
-        findings.add('${productA.name} is lower in calories.');
-      } else if (calB > 0 && calA > 0 && calB < calA) {
-        findings.add('${productB.name} is lower in calories.');
+      _addLowerNutrientFinding(
+        findings,
+        productA.name,
+        productB.name,
+        nutA.calories,
+        nutB.calories,
+        'calories',
+      );
+      _addLowerNutrientFinding(
+        findings,
+        productA.name,
+        productB.name,
+        nutA.sugar,
+        nutB.sugar,
+        'sugar',
+      );
+      _addLowerNutrientFinding(
+        findings,
+        productA.name,
+        productB.name,
+        nutA.sodium,
+        nutB.sodium,
+        'sodium',
+      );
+      if (nutA.fiber != null &&
+          nutB.fiber != null &&
+          nutA.fiber != nutB.fiber) {
+        findings.add(
+          '${nutA.fiber! > nutB.fiber! ? productA.name : productB.name} '
+          'has more fibre per 100 g.',
+        );
+      }
+      if (nutA.protein != null &&
+          nutB.protein != null &&
+          nutA.protein != nutB.protein) {
+        findings.add(
+          '${nutA.protein! > nutB.protein! ? productA.name : productB.name} '
+          'has more protein per 100 g.',
+        );
       }
     }
 
     // Ingredient finding.
     if (insightA.flags.isEmpty && insightB.flags.isNotEmpty) {
-      findings.add('${productA.name} has cleaner ingredients with no major warnings.');
+      findings.add(
+        '${productA.name} has fewer heuristic warning markers in its '
+        'listed ingredients.',
+      );
     } else if (insightB.flags.isEmpty && insightA.flags.isNotEmpty) {
-      findings.add('${productB.name} has cleaner ingredients with no major warnings.');
+      findings.add(
+        '${productB.name} has fewer heuristic warning markers in its '
+        'listed ingredients.',
+      );
     }
 
     // Risk count finding.
     if (insightA.flags.length < insightB.flags.length) {
-      findings.add('${productA.name} has fewer risk ingredients (${insightA.flags.length} vs ${insightB.flags.length}).');
+      findings.add(
+        '${productA.name} has fewer heuristic ingredient markers '
+        '(${insightA.flags.length} vs ${insightB.flags.length}).',
+      );
     } else if (insightB.flags.length < insightA.flags.length) {
-      findings.add('${productB.name} has fewer risk ingredients (${insightB.flags.length} vs ${insightA.flags.length}).');
+      findings.add(
+        '${productB.name} has fewer heuristic ingredient markers '
+        '(${insightB.flags.length} vs ${insightA.flags.length}).',
+      );
     }
 
+    return findings;
+  }
+
+  static void _addLowerNutrientFinding(
+    List<String> findings,
+    String nameA,
+    String nameB,
+    double? valueA,
+    double? valueB,
+    String nutrient,
+  ) {
+    if (valueA == null || valueB == null || valueA == valueB) return;
+    findings.add(
+      '${valueA < valueB ? nameA : nameB} has less $nutrient per 100 g.',
+    );
+  }
+
+  static List<String> _profileFindings(
+    Product product,
+    List<String> selectedAllergens,
+    List<String> nutritionGoals,
+  ) {
+    if (selectedAllergens.isEmpty && nutritionGoals.isEmpty) {
+      return const [];
+    }
+
+    final assessment = FoodProfileAssessment.evaluate(
+      product: product,
+      selectedAllergens: selectedAllergens,
+      nutritionGoals: nutritionGoals,
+    );
+    final findings = <String>[];
+    if (selectedAllergens.isNotEmpty) {
+      if (!assessment.hasIngredientData) {
+        findings.add(
+          '${product.name}: allergen data is unavailable; check the package.',
+        );
+      } else if (assessment.matchedAllergens.isNotEmpty) {
+        findings.add(
+          '${product.name}: possible match for '
+          '${assessment.matchedAllergens.join(', ')} in listed ingredients.',
+        );
+      } else if (assessment.hasUnspecifiedAllergen) {
+        findings.add(
+          '${product.name}: product data flags an allergen without naming it; '
+          'check the package.',
+        );
+      } else {
+        findings.add(
+          '${product.name}: no selected allergens found in listed ingredients; '
+          'this is not a safety guarantee.',
+        );
+      }
+    }
+    findings.addAll(
+      assessment.goalObservations.map(
+        (observation) => '${product.name} — $observation',
+      ),
+    );
     return findings;
   }
 }
@@ -143,8 +281,8 @@ class ProductComparisonResult {
 
   final String productAName;
   final String productBName;
-  final int scoreA;
-  final int scoreB;
+  final int? scoreA;
+  final int? scoreB;
   final String riskLevelA;
   final String riskLevelB;
   final String winner; // 'A', 'B', or 'tie'

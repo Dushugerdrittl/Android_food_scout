@@ -71,6 +71,7 @@ class _FakeScannerPlatform implements ScannerPlatform {
   ScannerPermissionStatus permissionStatus = ScannerPermissionStatus.authorized;
 
   int startCalls = 0;
+  int pauseCalls = 0;
 
   @override
   Widget buildPreview() => const SizedBox.shrink();
@@ -88,7 +89,9 @@ class _FakeScannerPlatform implements ScannerPlatform {
   }
 
   @override
-  Future<void> pause() async {}
+  Future<void> pause() async {
+    pauseCalls++;
+  }
 
   @override
   Future<void> stop() async {}
@@ -268,6 +271,52 @@ void main() {
     expect(history.recorded, hasLength(2));
     expect(history.recorded.last.barcode, _otherEan.value);
   });
+
+  testWidgets(
+    'resumes the camera after returning while scan processing is pending',
+    (tester) async {
+      final platform = _FakeScannerPlatform();
+      final history = _RecordingHistoryController();
+      final lookups = <String, Completer<Product>>{};
+      final router = _buildRouter();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            scannerPlatformProvider.overrideWithValue(platform),
+            productDetailProvider.overrideWith(
+              (ref, barcode) =>
+                  (lookups[barcode] ??= Completer<Product>()).future,
+            ),
+            scanHistoryControllerProvider.overrideWith(() => history),
+            scanHistorySyncServiceProvider.overrideWith(
+              (ref) => _FakeScanHistorySyncService(),
+            ),
+            isFavoriteProvider.overrideWith((ref, barcode) => false),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+
+      final startsBeforeScan = platform.startCalls;
+      await _emitAndPush(tester, platform, _ean);
+      expect(platform.pauseCalls, 1);
+      expect(find.byType(ProductDetailScreen), findsOneWidget);
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(ScannerScreen), findsOneWidget);
+      expect(platform.startCalls, startsBeforeScan);
+
+      lookups[_ean.value]!.complete(_product);
+      await _settle(tester);
+
+      expect(history.recorded, hasLength(1));
+      expect(platform.startCalls, greaterThan(startsBeforeScan));
+    },
+  );
 
   testWidgets('a failing history write does not crash the scan loop or wedge '
       'the scanner', (tester) async {

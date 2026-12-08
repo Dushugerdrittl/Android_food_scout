@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/result.dart';
+import '../../models/product.dart';
 import '../../models/user_choice.dart';
 import '../../services/cache/offline_cache_providers.dart';
 import '../providers/auth_providers.dart';
@@ -19,8 +20,8 @@ import '../providers/sync_queue_provider.dart';
 /// are merged with local pending choices.
 final userChoiceHistoryProvider =
     AsyncNotifierProvider<UserChoiceHistoryNotifier, List<UserChoice>>(
-  UserChoiceHistoryNotifier.new,
-);
+      UserChoiceHistoryNotifier.new,
+    );
 
 /// Streams cloud choices for the active Firebase identity.
 final userChoiceHistoryCloudProvider = StreamProvider<List<UserChoice>>((ref) {
@@ -32,10 +33,12 @@ final userChoiceHistoryCloudProvider = StreamProvider<List<UserChoice>>((ref) {
   return ref
       .read(choiceHistoryServiceProvider)
       .watchUserChoices()
-      .map((result) => switch (result) {
-            Success(:final value) => value,
-            Failure(:final error) => throw error,
-          });
+      .map(
+        (result) => switch (result) {
+          Success(:final value) => value,
+          Failure(:final error) => throw error,
+        },
+      );
 });
 
 class UserChoiceHistoryNotifier extends AsyncNotifier<List<UserChoice>> {
@@ -45,7 +48,9 @@ class UserChoiceHistoryNotifier extends AsyncNotifier<List<UserChoice>> {
     final cloudState = user?.hasCloudIdentity == true
         ? ref.watch(userChoiceHistoryCloudProvider)
         : null;
-    final localResult = await ref.read(userChoiceStoreProvider).recent(
+    final localResult = await ref
+        .read(userChoiceStoreProvider)
+        .recent(
           ownerUid: user?.uid ?? '',
           includeUnowned: user?.hasCloudIdentity != true,
         );
@@ -115,42 +120,91 @@ class UserChoiceHistoryNotifier extends AsyncNotifier<List<UserChoice>> {
     }
   }
 
+  /// Records a user-confirmed food entry for weekly nutrition insights.
+  ///
+  /// Scanning alone never creates a consumption record.
+  Future<void> recordFoodConsumed({
+    required Product product,
+    required double grams,
+  }) async {
+    if (!grams.isFinite || grams <= 0) {
+      throw ArgumentError.value(grams, 'grams', 'Must be a positive amount.');
+    }
+
+    final user = ref.read(authStateProvider).valueOrNull;
+    final now = DateTime.now().toUtc();
+    final entry = UserChoice(
+      id: 'food_${product.barcode}_${now.microsecondsSinceEpoch}',
+      productName: product.name,
+      score: null,
+      riskLevel: null,
+      scannedAt: now,
+      consumedAt: now,
+      consumedGrams: grams,
+      nutrition: product.nutrition,
+    );
+
+    final result = await ref
+        .read(userChoiceStoreProvider)
+        .save(entry, ownerUid: user?.uid ?? '');
+    switch (result) {
+      case Success():
+        break;
+      case Failure(:final error):
+        throw error;
+    }
+
+    state = AsyncData([entry, ...?state.valueOrNull]);
+    if (user?.hasCloudIdentity == true) {
+      unawaited(ref.read(syncQueueServiceProvider.notifier).syncNow());
+    }
+  }
+
   /// Get the last N choices.
   List<UserChoice> getRecent(int count) {
-    return state.requireValue.take(count).toList();
+    return _scanChoices.take(count).toList();
   }
 
   /// Calculate average score over all choices.
   double averageScore() {
-    final choices = state.requireValue;
-    if (choices.isEmpty) return 0;
-    return choices.fold<int>(0, (sum, choice) => sum + choice.score) / choices.length;
+    final scores = _scanChoices.map((choice) => choice.score).whereType<int>();
+    final values = scores.toList();
+    if (values.isEmpty) return 0;
+    return values.reduce((sum, score) => sum + score) / values.length;
   }
 
   /// Calculate average score for choices in the last N days.
   double averageScoreInDays(int days) {
-    final choices = state.requireValue;
+    final choices = _scanChoices;
     final cutoff = DateTime.now().subtract(Duration(days: days));
-    final filtered = choices.where((choice) => choice.scannedAt.isAfter(cutoff)).toList();
+    final filtered = choices
+        .where(
+          (choice) => choice.scannedAt.isAfter(cutoff) && choice.score != null,
+        )
+        .toList();
     if (filtered.isEmpty) return 0;
-    return filtered.fold<int>(0, (sum, choice) => sum + choice.score) / filtered.length;
+    return filtered.fold<int>(0, (sum, choice) => sum + choice.score!) /
+        filtered.length;
   }
 
   /// Count of low-risk choices.
   int countLowRisk() {
-    return state.requireValue.where((c) => c.riskLevel == 'low').length;
+    return _scanChoices.where((c) => c.riskLevel == 'low').length;
   }
 
   /// Count of high-risk choices.
   int countHighRisk() {
-    return state.requireValue.where((c) => c.riskLevel == 'high').length;
+    return _scanChoices.where((c) => c.riskLevel == 'high').length;
   }
 
   /// Get the most common risk level in recent choices.
   String mostCommonRiskLevel() {
-    final choices = state.requireValue;
+    final choices = _scanChoices;
     if (choices.isEmpty) return 'unknown';
-    final recentRisks = choices.take(10).map((c) => c.riskLevel).toList();
+    final recentRisks = choices
+        .take(10)
+        .map((c) => c.riskLevel ?? 'unknown')
+        .toList();
     final lowCount = recentRisks.where((r) => r == 'low').length;
     final moderateCount = recentRisks.where((r) => r == 'moderate').length;
     final highCount = recentRisks.where((r) => r == 'high').length;
@@ -162,7 +216,7 @@ class UserChoiceHistoryNotifier extends AsyncNotifier<List<UserChoice>> {
 
   /// Check if the user is improving (recent avg > all-time avg).
   bool isImproving() {
-    final choices = state.requireValue;
+    final choices = _scanChoices;
     if (choices.length < 5) return false;
     final allTimeAvg = averageScore();
     final recentAvg = averageScoreInDays(7);
@@ -174,4 +228,9 @@ class UserChoiceHistoryNotifier extends AsyncNotifier<List<UserChoice>> {
     await ref.read(userChoiceStoreProvider).clear();
     state = AsyncData([]);
   }
+
+  List<UserChoice> get _scanChoices => [
+    for (final choice in state.valueOrNull ?? const <UserChoice>[])
+      if (choice.consumedAt == null) choice,
+  ];
 }

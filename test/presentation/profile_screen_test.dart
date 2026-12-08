@@ -115,14 +115,36 @@ void main() {
     expect(find.text('Saved to your account when signed in'), findsOneWidget);
   });
 
+  testWidgets('food profile offers allergy and nutrition goal reminders', (
+    tester,
+  ) async {
+    await _pumpProfile(
+      tester,
+      authState: Stream.value(localGuest),
+      currentUser: localGuest,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Food & health profile'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Peanuts'), findsOneWidget);
+    expect(find.text('Wheat and gluten'), findsOneWidget);
+    expect(find.text('Pay attention to sodium'), findsOneWidget);
+    expect(
+      find.textContaining('always check the package label'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('sign out returns the user to authentication choices', (
     tester,
   ) async {
     final service = _MockAuthenticationService();
     when(() => service.currentUser).thenReturn(account);
-    when(() => service.authStateChanges).thenAnswer(
-      (_) => Stream<AuthUser?>.value(account),
-    );
+    when(
+      () => service.authStateChanges,
+    ).thenAnswer((_) => Stream<AuthUser?>.value(account));
     when(
       () => service.signOut(),
     ).thenAnswer((_) async => const Success<void>(null));
@@ -148,9 +170,7 @@ void main() {
           authAwareScanHistoryProvider.overrideWithValue(
             const AsyncData(<ScanHistory>[]),
           ),
-          favoritesProvider.overrideWithValue(
-            const AsyncData(<String>[]),
-          ),
+          favoritesProvider.overrideWithValue(const AsyncData(<String>[])),
           userPreferencesProvider.overrideWith(_FakePreferencesNotifier.new),
           legacyUnownedScansProvider.overrideWith(
             (ref, ownerUid) async => const <ScanHistory>[],

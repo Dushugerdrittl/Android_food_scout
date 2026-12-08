@@ -8,6 +8,8 @@ class UserPreferences {
     this.streakWeekStart,
     this.streakFormatVersion = currentStreakFormatVersion,
     this.dietaryPreferences = const [],
+    this.allergens = const [],
+    this.nutritionGoals = const [],
     this.updatedAt,
     this.syncPending = false,
   });
@@ -18,6 +20,8 @@ class UserPreferences {
   final int? streakWeekStart;
   final int streakFormatVersion;
   final List<String> dietaryPreferences;
+  final List<String> allergens;
+  final List<String> nutritionGoals;
   final DateTime? updatedAt;
   final bool syncPending;
 
@@ -29,6 +33,8 @@ class UserPreferences {
     int? streakFormatVersion,
     bool clearStreakWeekStart = false,
     List<String>? dietaryPreferences,
+    List<String>? allergens,
+    List<String>? nutritionGoals,
     DateTime? updatedAt,
     bool? syncPending,
   }) {
@@ -39,9 +45,10 @@ class UserPreferences {
       streakWeekStart: clearStreakWeekStart
           ? null
           : streakWeekStart ?? this.streakWeekStart,
-      streakFormatVersion:
-          streakFormatVersion ?? this.streakFormatVersion,
+      streakFormatVersion: streakFormatVersion ?? this.streakFormatVersion,
       dietaryPreferences: dietaryPreferences ?? this.dietaryPreferences,
+      allergens: allergens ?? this.allergens,
+      nutritionGoals: nutritionGoals ?? this.nutritionGoals,
       updatedAt: updatedAt ?? this.updatedAt,
       syncPending: syncPending ?? this.syncPending,
     );
@@ -54,6 +61,8 @@ class UserPreferences {
     'streakWeekStart': streakWeekStart,
     'streakFormatVersion': streakFormatVersion,
     'dietaryPreferences': dietaryPreferences,
+    'allergens': allergens,
+    'nutritionGoals': nutritionGoals,
     'updatedAt': updatedAt?.toIso8601String(),
     'syncPending': syncPending,
   };
@@ -69,6 +78,8 @@ class UserPreferences {
       streakWeekStart: _intValue(map['streakWeekStart']),
       streakFormatVersion: _currentStreakVersion(storedStreakVersion),
       dietaryPreferences: _stringList(map['dietaryPreferences']),
+      allergens: _stringList(map['allergens']),
+      nutritionGoals: _stringList(map['nutritionGoals']),
       updatedAt: DateTime.tryParse(map['updatedAt'] as String? ?? ''),
       syncPending: map['syncPending'] == true,
     );
@@ -89,6 +100,8 @@ class UserPreferences {
       streakWeekStart: _intValue(map['streakWeekStart']),
       streakFormatVersion: _currentStreakVersion(storedStreakVersion),
       dietaryPreferences: _stringList(map['dietaryPreferences']),
+      allergens: _stringList(map['allergens']),
+      nutritionGoals: _stringList(map['nutritionGoals']),
       updatedAt: updatedAt,
     );
   }
@@ -100,18 +113,21 @@ class UserPreferences {
     'streakWeekStart': streakWeekStart,
     'streakFormatVersion': streakFormatVersion,
     'dietaryPreferences': dietaryPreferences,
+    'allergens': allergens,
+    'nutritionGoals': nutritionGoals,
   };
 
-  static List<String> _stringList(Object? value) =>
-      value is Iterable
-          ? value.whereType<String>().toSet().toList()
-          : const <String>[];
+  static List<String> _stringList(Object? value) => value is Iterable
+      ? value.whereType<String>().toSet().toList()
+      : const <String>[];
 
-  static int? _intValue(Object? value) =>
-      value is int ? value : value is num ? value.toInt() : null;
+  static int? _intValue(Object? value) => value is int
+      ? value
+      : value is num
+      ? value.toInt()
+      : null;
 
-  static int _storedStreakVersion(Object? value) =>
-      _intValue(value) ?? 1;
+  static int _storedStreakVersion(Object? value) => _intValue(value) ?? 1;
 
   static int _currentStreakVersion(int storedVersion) {
     return storedVersion < currentStreakFormatVersion

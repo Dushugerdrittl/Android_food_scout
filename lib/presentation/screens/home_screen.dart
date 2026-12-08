@@ -13,6 +13,7 @@ import '../providers/synced_history_providers.dart';
 import '../providers/user_choice_history_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/habit_insights_card.dart';
+import '../widgets/weekly_food_insights_card.dart';
 import '../widgets/scan_history_tile.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton_loading.dart';
@@ -65,15 +66,20 @@ class HomeScreen extends ConsumerWidget {
                   loading: () => const SizedBox.shrink(),
                   error: (_, _) => const SizedBox.shrink(),
                   data: (choices) {
-                    if (choices.isNotEmpty) {
-                      return Column(
-                        children: [
+                    final hasScans = choices.any(
+                      (choice) =>
+                          choice.consumedAt == null && choice.score != null,
+                    );
+                    return Column(
+                      children: [
+                        const SectionSpacer(),
+                        WeeklyFoodInsightsCard(entries: choices),
+                        if (hasScans) ...[
                           const SectionSpacer(),
                           HabitInsightsCard(choices: choices),
                         ],
-                      );
-                    }
-                    return const SizedBox.shrink();
+                      ],
+                    );
                   },
                 ),
                 const SectionSpacer(),
@@ -84,13 +90,15 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 const SectionSpacer(),
                 recentScans.when(
-                  loading: () => Column(
-                    children: [
-                      for (var i = 0; i < 5; i++) ...[
-                        const ScanHistoryTileSkeleton(),
-                        if (i < 4) const SizedBox(height: AppSpacing.sm),
+                  loading: () => Shimmer(
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < 5; i++) ...[
+                          const ScanHistoryTileSkeleton(),
+                          if (i < 4) const SizedBox(height: AppSpacing.sm),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                   error: (error, _) => Text(
                     error is AppFailure

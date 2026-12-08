@@ -27,17 +27,26 @@ mixin _$UserChoice {
   /// Product name at time of scan.
   String get productName => throw _privateConstructorUsedError;
 
-  /// Health score (0–100) at time of scan.
-  int get score => throw _privateConstructorUsedError;
+  /// Health score (0–100) at time of scan, if available.
+  int? get score => throw _privateConstructorUsedError;
 
   /// Ingredient risk level (high/moderate/low).
-  String get riskLevel => throw _privateConstructorUsedError;
+  String? get riskLevel => throw _privateConstructorUsedError;
 
-  /// Timestamp of the scan.
+  /// Timestamp when this choice or food log was recorded.
   DateTime get scannedAt => throw _privateConstructorUsedError;
 
   /// Optional notes or tags (e.g., "breakfast", "snack").
   String? get notes => throw _privateConstructorUsedError;
+
+  /// Present only when the user explicitly logs this product as eaten.
+  DateTime? get consumedAt => throw _privateConstructorUsedError;
+
+  /// Amount consumed in grams; nutrition snapshots are normalized per 100 g.
+  double? get consumedGrams => throw _privateConstructorUsedError;
+
+  /// Nutrition facts captured when the food was logged.
+  Nutrition? get nutrition => throw _privateConstructorUsedError;
 
   /// Serializes this UserChoice to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -59,11 +68,16 @@ abstract class $UserChoiceCopyWith<$Res> {
   $Res call({
     String id,
     String productName,
-    int score,
-    String riskLevel,
+    int? score,
+    String? riskLevel,
     DateTime scannedAt,
     String? notes,
+    DateTime? consumedAt,
+    double? consumedGrams,
+    Nutrition? nutrition,
   });
+
+  $NutritionCopyWith<$Res>? get nutrition;
 }
 
 /// @nodoc
@@ -83,10 +97,13 @@ class _$UserChoiceCopyWithImpl<$Res, $Val extends UserChoice>
   $Res call({
     Object? id = null,
     Object? productName = null,
-    Object? score = null,
-    Object? riskLevel = null,
+    Object? score = freezed,
+    Object? riskLevel = freezed,
     Object? scannedAt = null,
     Object? notes = freezed,
+    Object? consumedAt = freezed,
+    Object? consumedGrams = freezed,
+    Object? nutrition = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -98,14 +115,14 @@ class _$UserChoiceCopyWithImpl<$Res, $Val extends UserChoice>
                 ? _value.productName
                 : productName // ignore: cast_nullable_to_non_nullable
                       as String,
-            score: null == score
+            score: freezed == score
                 ? _value.score
                 : score // ignore: cast_nullable_to_non_nullable
-                      as int,
-            riskLevel: null == riskLevel
+                      as int?,
+            riskLevel: freezed == riskLevel
                 ? _value.riskLevel
                 : riskLevel // ignore: cast_nullable_to_non_nullable
-                      as String,
+                      as String?,
             scannedAt: null == scannedAt
                 ? _value.scannedAt
                 : scannedAt // ignore: cast_nullable_to_non_nullable
@@ -114,9 +131,35 @@ class _$UserChoiceCopyWithImpl<$Res, $Val extends UserChoice>
                 ? _value.notes
                 : notes // ignore: cast_nullable_to_non_nullable
                       as String?,
+            consumedAt: freezed == consumedAt
+                ? _value.consumedAt
+                : consumedAt // ignore: cast_nullable_to_non_nullable
+                      as DateTime?,
+            consumedGrams: freezed == consumedGrams
+                ? _value.consumedGrams
+                : consumedGrams // ignore: cast_nullable_to_non_nullable
+                      as double?,
+            nutrition: freezed == nutrition
+                ? _value.nutrition
+                : nutrition // ignore: cast_nullable_to_non_nullable
+                      as Nutrition?,
           )
           as $Val,
     );
+  }
+
+  /// Create a copy of UserChoice
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @pragma('vm:prefer-inline')
+  $NutritionCopyWith<$Res>? get nutrition {
+    if (_value.nutrition == null) {
+      return null;
+    }
+
+    return $NutritionCopyWith<$Res>(_value.nutrition!, (value) {
+      return _then(_value.copyWith(nutrition: value) as $Val);
+    });
   }
 }
 
@@ -132,11 +175,17 @@ abstract class _$$UserChoiceImplCopyWith<$Res>
   $Res call({
     String id,
     String productName,
-    int score,
-    String riskLevel,
+    int? score,
+    String? riskLevel,
     DateTime scannedAt,
     String? notes,
+    DateTime? consumedAt,
+    double? consumedGrams,
+    Nutrition? nutrition,
   });
+
+  @override
+  $NutritionCopyWith<$Res>? get nutrition;
 }
 
 /// @nodoc
@@ -155,10 +204,13 @@ class __$$UserChoiceImplCopyWithImpl<$Res>
   $Res call({
     Object? id = null,
     Object? productName = null,
-    Object? score = null,
-    Object? riskLevel = null,
+    Object? score = freezed,
+    Object? riskLevel = freezed,
     Object? scannedAt = null,
     Object? notes = freezed,
+    Object? consumedAt = freezed,
+    Object? consumedGrams = freezed,
+    Object? nutrition = freezed,
   }) {
     return _then(
       _$UserChoiceImpl(
@@ -170,14 +222,14 @@ class __$$UserChoiceImplCopyWithImpl<$Res>
             ? _value.productName
             : productName // ignore: cast_nullable_to_non_nullable
                   as String,
-        score: null == score
+        score: freezed == score
             ? _value.score
             : score // ignore: cast_nullable_to_non_nullable
-                  as int,
-        riskLevel: null == riskLevel
+                  as int?,
+        riskLevel: freezed == riskLevel
             ? _value.riskLevel
             : riskLevel // ignore: cast_nullable_to_non_nullable
-                  as String,
+                  as String?,
         scannedAt: null == scannedAt
             ? _value.scannedAt
             : scannedAt // ignore: cast_nullable_to_non_nullable
@@ -186,6 +238,18 @@ class __$$UserChoiceImplCopyWithImpl<$Res>
             ? _value.notes
             : notes // ignore: cast_nullable_to_non_nullable
                   as String?,
+        consumedAt: freezed == consumedAt
+            ? _value.consumedAt
+            : consumedAt // ignore: cast_nullable_to_non_nullable
+                  as DateTime?,
+        consumedGrams: freezed == consumedGrams
+            ? _value.consumedGrams
+            : consumedGrams // ignore: cast_nullable_to_non_nullable
+                  as double?,
+        nutrition: freezed == nutrition
+            ? _value.nutrition
+            : nutrition // ignore: cast_nullable_to_non_nullable
+                  as Nutrition?,
       ),
     );
   }
@@ -202,6 +266,9 @@ class _$UserChoiceImpl implements _UserChoice {
     required this.riskLevel,
     required this.scannedAt,
     this.notes,
+    this.consumedAt,
+    this.consumedGrams,
+    this.nutrition,
   });
 
   factory _$UserChoiceImpl.fromJson(Map<String, dynamic> json) =>
@@ -215,15 +282,15 @@ class _$UserChoiceImpl implements _UserChoice {
   @override
   final String productName;
 
-  /// Health score (0–100) at time of scan.
+  /// Health score (0–100) at time of scan, if available.
   @override
-  final int score;
+  final int? score;
 
   /// Ingredient risk level (high/moderate/low).
   @override
-  final String riskLevel;
+  final String? riskLevel;
 
-  /// Timestamp of the scan.
+  /// Timestamp when this choice or food log was recorded.
   @override
   final DateTime scannedAt;
 
@@ -231,9 +298,21 @@ class _$UserChoiceImpl implements _UserChoice {
   @override
   final String? notes;
 
+  /// Present only when the user explicitly logs this product as eaten.
+  @override
+  final DateTime? consumedAt;
+
+  /// Amount consumed in grams; nutrition snapshots are normalized per 100 g.
+  @override
+  final double? consumedGrams;
+
+  /// Nutrition facts captured when the food was logged.
+  @override
+  final Nutrition? nutrition;
+
   @override
   String toString() {
-    return 'UserChoice(id: $id, productName: $productName, score: $score, riskLevel: $riskLevel, scannedAt: $scannedAt, notes: $notes)';
+    return 'UserChoice(id: $id, productName: $productName, score: $score, riskLevel: $riskLevel, scannedAt: $scannedAt, notes: $notes, consumedAt: $consumedAt, consumedGrams: $consumedGrams, nutrition: $nutrition)';
   }
 
   @override
@@ -249,7 +328,13 @@ class _$UserChoiceImpl implements _UserChoice {
                 other.riskLevel == riskLevel) &&
             (identical(other.scannedAt, scannedAt) ||
                 other.scannedAt == scannedAt) &&
-            (identical(other.notes, notes) || other.notes == notes));
+            (identical(other.notes, notes) || other.notes == notes) &&
+            (identical(other.consumedAt, consumedAt) ||
+                other.consumedAt == consumedAt) &&
+            (identical(other.consumedGrams, consumedGrams) ||
+                other.consumedGrams == consumedGrams) &&
+            (identical(other.nutrition, nutrition) ||
+                other.nutrition == nutrition));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -262,6 +347,9 @@ class _$UserChoiceImpl implements _UserChoice {
     riskLevel,
     scannedAt,
     notes,
+    consumedAt,
+    consumedGrams,
+    nutrition,
   );
 
   /// Create a copy of UserChoice
@@ -282,10 +370,13 @@ abstract class _UserChoice implements UserChoice {
   const factory _UserChoice({
     required final String id,
     required final String productName,
-    required final int score,
-    required final String riskLevel,
+    required final int? score,
+    required final String? riskLevel,
     required final DateTime scannedAt,
     final String? notes,
+    final DateTime? consumedAt,
+    final double? consumedGrams,
+    final Nutrition? nutrition,
   }) = _$UserChoiceImpl;
 
   factory _UserChoice.fromJson(Map<String, dynamic> json) =
@@ -299,21 +390,33 @@ abstract class _UserChoice implements UserChoice {
   @override
   String get productName;
 
-  /// Health score (0–100) at time of scan.
+  /// Health score (0–100) at time of scan, if available.
   @override
-  int get score;
+  int? get score;
 
   /// Ingredient risk level (high/moderate/low).
   @override
-  String get riskLevel;
+  String? get riskLevel;
 
-  /// Timestamp of the scan.
+  /// Timestamp when this choice or food log was recorded.
   @override
   DateTime get scannedAt;
 
   /// Optional notes or tags (e.g., "breakfast", "snack").
   @override
   String? get notes;
+
+  /// Present only when the user explicitly logs this product as eaten.
+  @override
+  DateTime? get consumedAt;
+
+  /// Amount consumed in grams; nutrition snapshots are normalized per 100 g.
+  @override
+  double? get consumedGrams;
+
+  /// Nutrition facts captured when the food was logged.
+  @override
+  Nutrition? get nutrition;
 
   /// Create a copy of UserChoice
   /// with the given fields replaced by the non-null parameter values.

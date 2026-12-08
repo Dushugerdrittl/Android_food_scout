@@ -11,8 +11,9 @@ part 'nutrition.g.dart';
 /// - version-tolerant `fromJson`/`toJson`
 ///
 /// `explicitToJson: true` keeps a clean JSON contract for nested values.
-/// Values are as reported on the label; [servingSize] describes the basis
-/// (e.g. '100 g', '1 packet (50 g)'). No business logic lives here.
+/// Values are normalized per 100 g by the product-data provider.
+/// [servingSize] is the package's suggested portion, when available, and does
+/// not change the basis of the stored nutrient values.
 @freezed
 abstract class Nutrition with _$Nutrition {
   // ignore: invalid_annotation_target

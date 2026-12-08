@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_spacing.dart';
 
-/// A shimmering gradient overlay that animates left-to-right to indicate
-/// loading state. Works on any sized container.
+/// A shimmering gradient overlay for a whole loading section.
 class Shimmer extends StatefulWidget {
   const Shimmer({super.key, required this.child});
 
@@ -15,6 +14,7 @@ class Shimmer extends StatefulWidget {
 
 class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  bool? _motionAllowed;
 
   @override
   void initState() {
@@ -22,7 +22,26 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
     _controller = AnimationController.unbounded(
       vsync: this,
       duration: const Duration(seconds: 1),
-    )..repeat(min: -2, max: 2, period: const Duration(milliseconds: 1400));
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final motionAllowed = !MediaQuery.of(context).disableAnimations;
+    if (_motionAllowed == motionAllowed) return;
+    _motionAllowed = motionAllowed;
+    if (motionAllowed) {
+      _controller.repeat(
+        min: -2,
+        max: 2,
+        period: const Duration(milliseconds: 1400),
+      );
+    } else {
+      _controller
+        ..stop()
+        ..value = 0;
+    }
   }
 
   @override
@@ -33,6 +52,8 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations) return widget.child;
+
     final colors = Theme.of(context).colorScheme;
     final base = colors.onSurface.withValues(alpha: 0.12);
     final highlight = colors.onSurface.withValues(alpha: 0.24);
@@ -77,8 +98,8 @@ class _SlideGradientTransform extends GradientTransform {
   }
 }
 
-/// A box that paints [Shimmer] on top of a rounded surface — perfect for
-/// placeholder text lines and image tiles.
+/// A static placeholder surface. A surrounding [Shimmer] animates the whole
+/// loading section with one ticker instead of one ticker per placeholder.
 class ShimmerBox extends StatelessWidget {
   const ShimmerBox({
     super.key,
@@ -96,14 +117,12 @@ class ShimmerBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Shimmer(
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: color ?? scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(borderRadius),
-        ),
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color ?? scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(borderRadius),
       ),
     );
   }
@@ -156,70 +175,78 @@ class ProductDetailSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-      children: [
-        // Hero image placeholder
-        const ShimmerBox(width: double.infinity, height: 240, borderRadius: 0),
-        Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title + brand
-              ShimmerBox(width: double.infinity, height: 20, borderRadius: 4),
-              const SizedBox(height: AppSpacing.xs),
-              ShimmerBox(width: 180, height: 18, borderRadius: 4),
-              const SizedBox(height: AppSpacing.sm),
+    return Shimmer(
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+        children: [
+          // Hero image placeholder
+          const ShimmerBox(
+            width: double.infinity,
+            height: 240,
+            borderRadius: 0,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Title + brand
+                ShimmerBox(width: double.infinity, height: 20, borderRadius: 4),
+                const SizedBox(height: AppSpacing.xs),
+                ShimmerBox(width: 180, height: 18, borderRadius: 4),
+                const SizedBox(height: AppSpacing.sm),
 
-              // Info chips
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
-                children: List.generate(
-                  3,
-                  (_) => ShimmerBox(
-                    width: 96,
-                    height: 28,
+                // Info chips
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: List.generate(
+                    3,
+                    (_) => ShimmerBox(
+                      width: 96,
+                      height: 28,
+                      borderRadius: AppSpacing.radiusPill,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // Health gauge
+                Align(
+                  alignment: Alignment.center,
+                  child: ShimmerBox(
+                    width: 120,
+                    height: 120,
                     borderRadius: AppSpacing.radiusPill,
                   ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.lg),
 
-              // Health gauge
-              Align(
-                alignment: Alignment.center,
-                child: ShimmerBox(
-                  width: 120,
-                  height: 120,
-                  borderRadius: AppSpacing.radiusPill,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
+                // Nutrition section header
+                ShimmerBox(width: 140, height: 18, borderRadius: 4),
+                const SizedBox(height: AppSpacing.sm),
 
-              // Nutrition section header
-              ShimmerBox(width: 140, height: 18, borderRadius: 4),
-              const SizedBox(height: AppSpacing.sm),
-
-              // Nutrition rows
-              ...List.generate(
-                8,
-                (_) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      ShimmerBox(width: 100, height: 14, borderRadius: 4),
-                      ShimmerBox(width: 64, height: 14, borderRadius: 4),
-                    ],
+                // Nutrition rows
+                ...List.generate(
+                  8,
+                  (_) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xs,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        ShimmerBox(width: 100, height: 14, borderRadius: 4),
+                        ShimmerBox(width: 64, height: 14, borderRadius: 4),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

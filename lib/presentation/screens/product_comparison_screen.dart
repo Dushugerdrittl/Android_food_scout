@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scout_analysis/presentation/providers/product_lookup_providers.dart';
+import 'package:scout_analysis/presentation/providers/user_preferences_provider.dart';
 import 'package:scout_analysis/presentation/utils/product_comparison.dart';
 import 'package:scout_analysis/theme/app_colors.dart';
 import 'package:scout_analysis/theme/app_spacing.dart';
@@ -34,7 +35,13 @@ class ProductComparisonRoute extends ConsumerWidget {
           body: const Center(child: Text('Could not load second product')),
         ),
         data: (productB) {
-          final result = ProductComparison.compare(productA, productB);
+          final preferences = ref.watch(userPreferencesProvider).valueOrNull;
+          final result = ProductComparison.compare(
+            productA,
+            productB,
+            selectedAllergens: preferences?.allergens ?? const [],
+            nutritionGoals: preferences?.nutritionGoals ?? const [],
+          );
           return ProductComparisonView(result: result);
         },
       ),
@@ -74,14 +81,32 @@ class ProductComparisonView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '🎯 The smarter choice',
-                    style: textTheme.titleLarge?.copyWith(color: scheme.primary),
+                    result.winner == 'tie'
+                        ? 'Comparison summary'
+                        : result.scoreA != null &&
+                              result.scoreB != null &&
+                              result.scoreA != result.scoreB
+                        ? 'Higher estimated score'
+                        : 'Ingredient profile comparison',
+                    style: textTheme.titleLarge?.copyWith(
+                      color: scheme.primary,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
                     result.recommendation,
                     style: textTheme.bodyMedium?.copyWith(
                       height: 1.5,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Values are compared per 100 g where available. Scores '
+                    'and ingredient checks are estimates; incomplete product '
+                    'data can change the comparison. Always verify allergy '
+                    'information on the package.',
+                    style: textTheme.bodySmall?.copyWith(
                       color: scheme.onPrimaryContainer,
                     ),
                   ),
@@ -161,7 +186,7 @@ class _ProductCard extends StatelessWidget {
   });
 
   final String name;
-  final int score;
+  final int? score;
   final String riskLevel;
   final bool isWinner;
 
@@ -200,7 +225,7 @@ class _ProductCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  '✓ Better choice',
+                  '✓ Compares more favorably',
                   style: textTheme.labelSmall?.copyWith(
                     color: scheme.onPrimary,
                   ),
@@ -223,7 +248,7 @@ class _ProductCard extends StatelessWidget {
                 Icon(Icons.star_rounded, color: scheme.primary, size: 20),
                 const SizedBox(width: AppSpacing.xs),
                 Text(
-                  '$score',
+                  score == null ? '—' : '$score',
                   style: textTheme.headlineSmall?.copyWith(
                     color: scheme.primary,
                   ),

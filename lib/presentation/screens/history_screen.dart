@@ -59,11 +59,14 @@ class HistoryScreen extends ConsumerWidget {
       body: ref
           .watch(authAwareScanHistoryProvider)
           .when(
-            loading: () => ListView.separated(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              itemCount: 10,
-              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-              itemBuilder: (_, _) => const ScanHistoryTileSkeleton(),
+            loading: () => Shimmer(
+              child: ListView.separated(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                itemCount: 10,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: AppSpacing.sm),
+                itemBuilder: (_, _) => const ScanHistoryTileSkeleton(),
+              ),
             ),
             error: (error, _) => Center(
               child: Padding(

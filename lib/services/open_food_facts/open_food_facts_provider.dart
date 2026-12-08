@@ -45,7 +45,7 @@ import '../../shared/enums/product_identification_status.dart';
 /// - `Ingredient.status` — per-ingredient availability (available/missing/incomplete/unknown)
 class OpenFoodFactsProvider implements ProductDataProvider {
   OpenFoodFactsProvider(this._dio, {this.noRetry = false, AppLogger? logger})
-      : _logger = logger ?? AppLogger(category: 'OpenFoodFacts');
+    : _logger = logger ?? AppLogger(category: 'OpenFoodFacts');
 
   static const String baseUrl = 'https://world.openfoodfacts.org';
 
@@ -166,10 +166,7 @@ class _MapProductInput {
 /// Runs in a background isolate to map raw OFF JSON to [Product].
 /// Must be a top-level/static function so it can be passed to [Isolate.run].
 Product _mapProductInIsolate(_MapProductInput input) {
-  return _OpenFoodFactsMapper._mapProduct(
-    input.barcode,
-    input.productJson,
-  );
+  return _OpenFoodFactsMapper._mapProduct(input.barcode, input.productJson);
 }
 
 /// Pure mapping logic — no Dio, no logging, no async. Safe to run in any isolate.
@@ -190,7 +187,9 @@ class _OpenFoodFactsMapper {
     final nutrition = _mapNutrition(json);
     final categories = _mapTags(json['categories_tags']);
     final country = _firstTag(json['countries_tags']);
-    final createdAt = _parseDateTime(json['created_datetime'] ?? json['created_t']);
+    final createdAt = _parseDateTime(
+      json['created_datetime'] ?? json['created_t'],
+    );
     final updatedAt = _parseDateTime(
       json['last_modified_datetime'] ?? json['last_modified_t'],
     );
@@ -262,7 +261,7 @@ class _OpenFoodFactsMapper {
     final sodiumMg = sodiumGrams == null ? null : sodiumGrams * 1000;
 
     return Nutrition(
-      calories: numValue('energy-kcal_100g') ?? numValue('energy-kcal_value'),
+      calories: numValue('energy-kcal_100g'),
       protein: numValue('proteins_100g'),
       fat: numValue('fat_100g'),
       saturatedFat: numValue('saturated-fat_100g'),

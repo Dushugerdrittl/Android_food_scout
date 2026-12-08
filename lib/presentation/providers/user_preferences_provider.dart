@@ -9,13 +9,14 @@ import '../../services/cache/offline_cache_database.dart';
 import '../../services/firebase/firestore/user_preferences_sync_service.dart';
 import 'auth_providers.dart';
 
-final userPreferencesSyncServiceProvider =
-    Provider<UserPreferencesSyncService>((ref) {
-  return UserPreferencesSyncService(
-    firestore: FirebaseFirestore.instance,
-    authService: FirebaseAuthServiceAdapter(),
-  );
-});
+final userPreferencesSyncServiceProvider = Provider<UserPreferencesSyncService>(
+  (ref) {
+    return UserPreferencesSyncService(
+      firestore: FirebaseFirestore.instance,
+      authService: FirebaseAuthServiceAdapter(),
+    );
+  },
+);
 
 final userPreferencesCloudProvider = StreamProvider<UserPreferences?>((ref) {
   final user = ref.watch(authStateProvider).valueOrNull;
@@ -26,16 +27,18 @@ final userPreferencesCloudProvider = StreamProvider<UserPreferences?>((ref) {
   return ref
       .read(userPreferencesSyncServiceProvider)
       .watchUserPreferences()
-      .map((result) => switch (result) {
-            Success(:final value) => value,
-            Failure(:final error) => throw error,
-          });
+      .map(
+        (result) => switch (result) {
+          Success(:final value) => value,
+          Failure(:final error) => throw error,
+        },
+      );
 });
 
 final userPreferencesProvider =
     AsyncNotifierProvider<UserPreferencesNotifier, UserPreferences>(
-  UserPreferencesNotifier.new,
-);
+      UserPreferencesNotifier.new,
+    );
 
 class UserPreferencesNotifier extends AsyncNotifier<UserPreferences> {
   @override
@@ -89,10 +92,28 @@ class UserPreferencesNotifier extends AsyncNotifier<UserPreferences> {
       preferences.remove(preference);
     }
     await _update(
-      _current.copyWith(
-        dietaryPreferences: preferences.toList()..sort(),
-      ),
+      _current.copyWith(dietaryPreferences: preferences.toList()..sort()),
     );
+  }
+
+  Future<void> setAllergen(String allergen, bool enabled) async {
+    final allergens = {..._current.allergens};
+    if (enabled) {
+      allergens.add(allergen);
+    } else {
+      allergens.remove(allergen);
+    }
+    await _update(_current.copyWith(allergens: allergens.toList()..sort()));
+  }
+
+  Future<void> setNutritionGoal(String goal, bool enabled) async {
+    final goals = {..._current.nutritionGoals};
+    if (enabled) {
+      goals.add(goal);
+    } else {
+      goals.remove(goal);
+    }
+    await _update(_current.copyWith(nutritionGoals: goals.toList()..sort()));
   }
 
   Future<void> setStreakEnabled(bool enabled) async {

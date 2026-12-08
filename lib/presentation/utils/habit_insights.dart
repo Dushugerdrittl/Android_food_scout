@@ -7,13 +7,17 @@ import '../../models/user_choice.dart';
 class HabitInsights {
   const HabitInsights._();
 
-  static HabitInsightsSummary analyze(List<UserChoice> choices) {
+  static HabitInsightsSummary analyze(List<UserChoice> allChoices) {
+    final choices = allChoices
+        .where((choice) => choice.consumedAt == null && choice.score != null)
+        .toList();
     if (choices.isEmpty) {
       return const HabitInsightsSummary(
         streakDays: 0,
         totalScans: 0,
         averageScore: 0,
-        trendText: 'Start scanning products to build your food literacy journey.',
+        trendText:
+            'Start scanning products to build your food literacy journey.',
         achievements: [],
         nextTip: 'Scan your first product!',
         isImproving: false,
@@ -21,7 +25,8 @@ class HabitInsights {
     }
 
     final totalScans = choices.length;
-    final averageScore = choices.fold<int>(0, (sum, c) => sum + c.score) / totalScans;
+    final averageScore =
+        choices.fold<int>(0, (sum, c) => sum + c.score!) / totalScans;
     final recentAvg = _averageScoreInDays(choices, 7);
     final allTimeAvg = averageScore;
     final isImproving = recentAvg > allTimeAvg;
@@ -33,11 +38,21 @@ class HabitInsights {
 
     // Build achievements based on scan history.
     final achievements = <String>[];
-    if (totalScans >= 5) achievements.add('👁️ Food Scout: Scanned 5+ products');
-    if (totalScans >= 20) achievements.add('🔍 Ingredient Detective: Scanned 20+ products');
-    if (lowRiskCount >= 5) achievements.add('✅ Healthy Choices: 5+ low-risk products');
-    if (averageScore >= 70) achievements.add('⭐ High Standards: Avg score ≥70');
-    if (isImproving) achievements.add('📈 On the Rise: Improving over time');
+    if (totalScans >= 5) {
+      achievements.add('👁️ Food Scout: Scanned 5+ products');
+    }
+    if (totalScans >= 20) {
+      achievements.add('🔍 Ingredient Detective: Scanned 20+ products');
+    }
+    if (lowRiskCount >= 5) {
+      achievements.add('✅ Healthy Choices: 5+ low-risk products');
+    }
+    if (averageScore >= 70) {
+      achievements.add('⭐ High Standards: Avg score ≥70');
+    }
+    if (isImproving) {
+      achievements.add('📈 On the Rise: Improving over time');
+    }
 
     // Generate trend text.
     final trendText = _generateTrendText(
@@ -89,7 +104,7 @@ class HabitInsights {
     final cutoff = DateTime.now().subtract(Duration(days: days));
     final filtered = choices.where((c) => c.scannedAt.isAfter(cutoff)).toList();
     if (filtered.isEmpty) return 0;
-    return filtered.fold<int>(0, (sum, c) => sum + c.score) / filtered.length;
+    return filtered.fold<int>(0, (sum, c) => sum + c.score!) / filtered.length;
   }
 
   static String _generateTrendText(

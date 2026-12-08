@@ -11,6 +11,8 @@ void main() {
         streakCount: 4,
         streakWeekStart: 1_767_312_000_000,
         dietaryPreferences: const ['dairyFree', 'vegetarian'],
+        allergens: const ['peanut', 'treeNut'],
+        nutritionGoals: const ['lowerSodium', 'moreFiber'],
         updatedAt: DateTime.utc(2026, 1, 5, 10),
         syncPending: true,
       );
@@ -22,6 +24,8 @@ void main() {
       expect(restored.streakCount, 4);
       expect(restored.streakWeekStart, preferences.streakWeekStart);
       expect(restored.dietaryPreferences, preferences.dietaryPreferences);
+      expect(restored.allergens, preferences.allergens);
+      expect(restored.nutritionGoals, preferences.nutritionGoals);
       expect(restored.updatedAt, preferences.updatedAt);
       expect(restored.syncPending, isTrue);
     },
@@ -56,5 +60,17 @@ void main() {
       preferences.toFirestoreMap()['streakFormatVersion'],
       UserPreferences.currentStreakFormatVersion,
     );
+  });
+
+  test('Firestore preferences preserve food profile fields', () {
+    final preferences = UserPreferences.fromFirestoreMap({
+      'allergens': ['peanut'],
+      'nutritionGoals': ['lowerSugar'],
+    });
+
+    expect(preferences.allergens, ['peanut']);
+    expect(preferences.nutritionGoals, ['lowerSugar']);
+    expect(preferences.toFirestoreMap()['allergens'], ['peanut']);
+    expect(preferences.toFirestoreMap()['nutritionGoals'], ['lowerSugar']);
   });
 }

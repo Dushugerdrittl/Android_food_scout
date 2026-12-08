@@ -15,9 +15,12 @@ import '../providers/product_lookup_providers.dart';
 import '../providers/recent_scans_provider.dart';
 import '../providers/sync_queue_provider.dart';
 import '../utils/ingredient_insights.dart';
+import '../providers/user_preferences_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_retry.dart';
+import '../widgets/food_profile_card.dart';
 import '../widgets/health_assessment_card.dart';
+import '../widgets/log_food_button.dart';
 import '../widgets/nutrition_facts_card.dart';
 import '../widgets/product_image.dart';
 import '../widgets/skeleton_loading.dart';
@@ -100,7 +103,11 @@ class ProductDetailScreen extends ConsumerWidget {
 }
 
 class _ProductDetailView extends ConsumerWidget {
-  const _ProductDetailView({required this.product, required this.onRetry, required this.barcode});
+  const _ProductDetailView({
+    required this.product,
+    required this.onRetry,
+    required this.barcode,
+  });
 
   final Product product;
   final VoidCallback onRetry;
@@ -111,6 +118,7 @@ class _ProductDetailView extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final score = ref.watch(healthScoreProvider(barcode));
+    final preferences = ref.watch(userPreferencesProvider).valueOrNull;
 
     // Check if there's a previous product to compare with
     final recent = ref.read(recentScansProvider);
@@ -179,7 +187,14 @@ class _ProductDetailView extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
-                HealthAssessmentCard(score: score),
+                HealthAssessmentCard(
+                  score: score,
+                  hasNutritionData: product.nutrition != null,
+                ),
+                if (preferences != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  FoodProfileCard(product: product, preferences: preferences),
+                ],
                 const SizedBox(height: AppSpacing.md),
                 if (product.ingredients != null &&
                     product.ingredients!.isNotEmpty) ...[
@@ -207,6 +222,11 @@ class _ProductDetailView extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.md),
                 if (product.nutrition != null)
                   NutritionFactsCard(nutrition: product.nutrition!),
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: LogFoodButton(product: product),
+                ),
                 if (product.ingredients != null &&
                     product.ingredients!.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
